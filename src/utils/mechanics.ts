@@ -108,6 +108,8 @@ export function getAvailProfPts(c: Character): number {
 export function getSkillTotalDice(c: Character, k: SkillKey): number {
   return 3 + effAttr(c, SKILL_TO_ATTR[k]) + effSkill(c, k);
 }
+/** Proficiencies and vocations (guns, weapons, custom ones...) only go up to level 5. */
+export const MAX_PROF_LEVEL = 5;
 export function getProfDice(c: Character, p: Proficiency): number {
   if ((p.profType === 'weapon' || p.profType === 'bow' || p.profType === 'firearms') && p.physicalStat && p.mentalStat) {
     const phys = p.physicalStat === 'str' ? combatStr(c) : effAttr(c, p.physicalStat);

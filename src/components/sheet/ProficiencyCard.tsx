@@ -10,7 +10,7 @@ import {
 } from '../../utils/swordData';
 import {
   getProfDice, calcCostToLevel, getAvailProfPts, getStatChangeCost,
-  effAttr, effSkill,
+  effAttr, effSkill, MAX_PROF_LEVEL,
 } from '../../utils/mechanics';
 import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice } from '../../utils/gunData';
 import StatModifier from './StatModifier';
@@ -301,7 +301,7 @@ export default function ProficiencyCard({ prof, index, onMoveUp, onMoveDown }: P
   const dice = profDice;
   const incCost = getStatChangeCost(prof.level, 1, prof.startingPrime);
   const swordDef = getSwordProfDef(prof.swordKey);
-  const atLevelCap = (!!swordDef || !!prof.basicMelee) && prof.level >= MAX_SWORD_PROF_LEVEL;
+  const atLevelCap = prof.level >= MAX_PROF_LEVEL; // every proficiency and vocation stops at 5
   const canInc = (isGM || avail >= incCost) && !atLevelCap;
   const canDec = prof.level > 0;
   const calcStr = buildCalcStr(prof, profDice, c);
@@ -353,7 +353,7 @@ export default function ProficiencyCard({ prof, index, onMoveUp, onMoveDown }: P
             <span className="font-semibold text-foreground">{dice}d6</span>
             <RollButton label={prof.name} diceCount={dice} size="sm" />
           </div>
-          {!isGM && <div className="text-xs text-muted-foreground">Cost: {calcCostToLevel(prof.level, prof.startingPrime)}</div>}
+          {atLevelCap ? <div className="text-xs text-muted-foreground">Max level ({MAX_PROF_LEVEL})</div> : !isGM && <div className="text-xs text-muted-foreground">Cost: {calcCostToLevel(prof.level, prof.startingPrime)}</div>}
         </div>
         <div className="text-sm">
           <span className="text-muted-foreground text-xs">Item+</span>
