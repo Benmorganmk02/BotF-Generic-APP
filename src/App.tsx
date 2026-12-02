@@ -9,6 +9,7 @@ import CampaignCharacterPage from './pages/CampaignCharacterPage';
 import CampaignViewPage from './pages/CampaignViewPage';
 import { Toaster } from '@/components/ui/sonner';
 import UpdatePrompt from './components/UpdatePrompt';
+import AppVersion from './components/AppVersion';
 import { useEffect } from 'react';
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -40,6 +41,7 @@ export default function App() {
     <BrowserRouter>
       <Toaster position="top-right" />
       <UpdatePrompt />
+      <AppVersion />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/" element={<AuthGuard><CharacterListPage /></AuthGuard>} />

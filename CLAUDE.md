@@ -20,3 +20,12 @@
 
 ## Working across phone and computer
 See `SYNCING.md`. GitHub is the master copy. Cloud sessions work on a `claude/...` branch, never directly on `main`.
+
+## Version numbers
+- The app shows "BotV x.y.z" in the bottom-left corner of every page. The number lives in **one place**: `"version"` in
+  `package.json` (read at build time in `vite.config.ts`, shown by `src/components/AppVersion.tsx`).
+- **x = public release.** 0 means not fully public yet. Only the user decides when this goes up.
+- **y = major update:** new or changed tabs, the battle map, a whole new system or page. Reset z to 0.
+- **z = smaller update:** weapon components, small additions, fixes, background work.
+- Started at 0.1.0 on 2026-12-02. Bump the number in the same branch as the change, before asking to merge, and tell
+  the user the new number. BotV and BotF keep separate version numbers.
