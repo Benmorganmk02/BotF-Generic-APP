@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import { Dices, ChevronUp, ChevronDown, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -98,10 +98,23 @@ export default function DiceRollPanel() {
   const [sides, setSides] = useState(6);
   const [modifier, setModifier] = useState(0);
   const isD6 = sides === 6;
+  // Tell the version label (AppVersion) how tall the closed dice tab is, so it sits just above it
+  const tabRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const el = tabRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty('--dice-bar-h', `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.removeProperty('--dice-bar-h'); };
+  }, []);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-20 bg-card border-t border-border shadow-xl">
       <button
+        ref={tabRef}
         className="w-full flex items-center gap-2 px-4 py-2.5 hover:bg-muted/30 transition-colors text-left"
         onClick={() => setExpanded(e => !e)}
       >
