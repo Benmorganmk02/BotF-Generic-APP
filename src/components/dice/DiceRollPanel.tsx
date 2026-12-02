@@ -5,6 +5,9 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useDiceRoll, Advantage, RollEntry } from '../../context/DiceRollContext';
 
+/** Dice the custom roller can throw. d6 counts successes (the game's normal roll); the rest are added up. */
+const DIE_TYPES = [4, 6, 8, 10, 12, 20, 100];
+
 const ADV_OPTS: { key: Advantage; label: string }[] = [
   { key: 'normal',       label: 'Normal (4+)'  },
   { key: 'advantage',    label: 'Adv (3+)'     },
@@ -13,6 +16,8 @@ const ADV_OPTS: { key: Advantage; label: string }[] = [
 
 function LogEntry({ entry }: { entry: RollEntry }) {
   const isDamage = entry.rollType === 'damage';
+  const isSum = entry.rollType === 'sum';
+  const mod = entry.sumModifier ?? 0;
   const t = entry.effectiveThreshold ?? 4;
   const dieType = entry.dieType ?? 6;
   return (
@@ -21,7 +26,7 @@ function LogEntry({ entry }: { entry: RollEntry }) {
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <span className="text-xs font-medium text-foreground truncate">{entry.label}</span>
           <span className="text-[10px] text-muted-foreground shrink-0">
-            {entry.diceCount}{isDamage ? `×D${dieType}` : 'd6'}
+            {entry.diceCount}{isDamage ? `×D${dieType}` : isSum ? `d${dieType}${mod ? (mod > 0 ? `+${mod}` : `${mod}`) : ''}` : 'd6'}
           </span>
           {isDamage && (
             <Badge variant="destructive" className="text-[10px] px-1 py-0 h-4 shrink-0">Dmg</Badge>
@@ -36,7 +41,9 @@ function LogEntry({ entry }: { entry: RollEntry }) {
           )}
         </div>
         <div className="text-right shrink-0 text-xs">
-          {isDamage ? (
+          {isSum ? (
+            <span className="font-bold text-foreground">Σ{entry.total}</span>
+          ) : isDamage ? (
             <span className="font-bold text-destructive" title={entry.dieResult != null ? `${entry.dieResult}×D${entry.dieType} × ${entry.damageMultiplier}x × ${entry.damageSuccesses} succ` : ''}>
               {entry.total} dmg
             </span>
@@ -67,8 +74,8 @@ function LogEntry({ entry }: { entry: RollEntry }) {
           {entry.dice.slice(0, 30).map((d, i) => (
             <span
               key={i}
-              className={`text-[10px] font-bold w-5 h-5 rounded flex items-center justify-center ${
-                d >= t ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground'
+              className={`text-[10px] font-bold min-w-5 h-5 px-0.5 rounded flex items-center justify-center ${
+                isSum ? 'bg-muted text-foreground' : d >= t ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground'
               }`}
             >
               {d}
@@ -84,10 +91,13 @@ function LogEntry({ entry }: { entry: RollEntry }) {
 }
 
 export default function DiceRollPanel() {
-  const { log, roll, clearLog } = useDiceRoll();
+  const { log, roll, rollSum, clearLog } = useDiceRoll();
   const [expanded, setExpanded] = useState(false);
   const [diceCount, setDiceCount] = useState(6);
   const [adv, setAdv] = useState<Advantage>('normal');
+  const [sides, setSides] = useState(6);
+  const [modifier, setModifier] = useState(0);
+  const isD6 = sides === 6;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-20 bg-card border-t border-border shadow-xl">
@@ -99,7 +109,7 @@ export default function DiceRollPanel() {
         <span className="text-sm font-semibold text-foreground">Dice Roller</span>
         {log[0] && (
           <span className="text-xs text-muted-foreground ml-1 truncate flex-1">
-            · {log[0].label}: {log[0].successes} succ / Σ{log[0].total}
+            · {log[0].label}: {log[0].rollType === 'sum' ? `Σ${log[0].total}` : `${log[0].successes} succ / Σ${log[0].total}`}
           </span>
         )}
         {expanded
@@ -119,9 +129,29 @@ export default function DiceRollPanel() {
                 onChange={e => setDiceCount(Math.max(1, Math.min(50, +e.target.value)))}
                 className="w-16 h-7 text-sm text-center px-1"
               />
-              <span className="text-sm font-medium text-muted-foreground">d6</span>
+              <span className="text-sm font-medium text-muted-foreground">d</span>
+              <select
+                aria-label="Die type"
+                value={sides}
+                onChange={e => { const n = +e.target.value; if (n !== 6 && sides === 6) setDiceCount(1); setSides(n); }}
+                className="h-7 rounded-md border border-input bg-background text-sm px-1"
+              >
+                {DIE_TYPES.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
             </div>
-            <div className="flex gap-1 flex-wrap">
+            {!isD6 && (
+              <div className="flex items-center gap-1">
+                <span className="text-sm font-medium text-muted-foreground">+</span>
+                <Input
+                  type="number" min={-99} max={99}
+                  aria-label="Modifier"
+                  value={modifier}
+                  onChange={e => setModifier(Math.max(-99, Math.min(99, Math.trunc(+e.target.value) || 0)))}
+                  className="w-14 h-7 text-sm text-center px-1"
+                />
+              </div>
+            )}
+            {isD6 && <div className="flex gap-1 flex-wrap">
               {ADV_OPTS.map(o => (
                 <Button
                   key={o.key}
@@ -133,8 +163,8 @@ export default function DiceRollPanel() {
                   {o.label}
                 </Button>
               ))}
-            </div>
-            <Button size="sm" className="h-7 text-xs" onClick={() => roll('Custom Roll', diceCount, adv)}>
+            </div>}
+            <Button size="sm" className="h-7 text-xs" onClick={() => isD6 ? roll('Custom Roll', diceCount, adv) : rollSum(`Custom d${sides}`, diceCount, sides, modifier)}>
               <Dices className="h-3.5 w-3.5 mr-1" />Roll
             </Button>
           </div>

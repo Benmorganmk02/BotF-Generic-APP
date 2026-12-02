@@ -33,14 +33,16 @@ export interface RollEntry {
   /** firearm attacks: how far the successes beat the Challenge to Hit */
   hitTier?: HitTier;
   /** 'attack' (default d6 threshold) | 'damage' (formula-based) | 'offense-defense' (one pool read two ways) */
-  rollType?: 'attack' | 'damage' | 'offense-defense';
-  /** Die sides for damage rolls (2, 4, 6, 8, 10, 12) */
+  rollType?: 'attack' | 'damage' | 'sum' | 'offense-defense';
+  /** Die sides for damage rolls (2, 4, 6, 8, 10, 12) and plain 'sum' rolls (4, 6, 8, 10, 12, 20, 100) */
   dieType?: number;
   /** Damage formula fields — only set when rollType === 'damage' */
   dieCount?: number;         // how many dice were rolled (most weapons: 1)
   dieResult?: number;        // sum of all damage dice (individual rolls are in `dice`)
   damageMultiplier?: number; // weapon multiplier (e.g. 2.5)
   damageSuccesses?: number;  // attack successes used
+  /** Plain 'sum' rolls: a flat number added to the dice (already in `total`) */
+  sumModifier?: number;
   damageAfterMult?: number;  // dieResult × multiplier (intermediate)
   /** Offense + Defense roll — offense counts 4+, defense counts 3+ on the first N dice (4+ on the rest) */
   offenseSuccesses?: number;
@@ -56,6 +58,8 @@ interface DiceRollCtxType {
   rollDamage: (label: string, dieSides: number, multiplier: number, successes: number, dieCount?: number) => void;
   /** Offense + Defense: a single roll read two ways — offense at 4+, defense at 3+ on the first defenseAdvDice dice */
   rollCombined: (label: string, diceCount: number, defenseAdvDice: number) => void;
+  /** Plain roll of any die (d4, d8, d20, d100...): adds the dice up plus an optional modifier. No successes. */
+  rollSum: (label: string, diceCount: number, sides: number, modifier?: number) => void;
   clearCurrentRoll: () => void;
   clearLog: () => void;
 }
@@ -174,11 +178,34 @@ export function DiceRollProvider({ children }: { children: ReactNode }) {
     setLog(prev => [entry, ...prev].slice(0, 50));
   }, []);
 
+  const rollSum = useCallback((label: string, diceCount: number, sides: number, modifier: number = 0) => {
+    const count = Math.max(1, diceCount);
+    const dieSides = Math.max(2, Math.floor(sides));
+    const dice = Array.from({ length: count }, () => Math.floor(Math.random() * dieSides) + 1);
+    const entry: RollEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      label,
+      diceCount: count,
+      advantage: 'normal',
+      effectiveThreshold: 0,
+      dice,
+      total: dice.reduce((a, b) => a + b, 0) + modifier,
+      rolledSuccesses: 0,
+      successes: 0,
+      timestamp: Date.now(),
+      rollType: 'sum',
+      dieType: dieSides,
+      ...(modifier ? { sumModifier: modifier } : {}),
+    };
+    setCurrentRoll(entry);
+    setLog(prev => [entry, ...prev].slice(0, 50));
+  }, []);
+
   const clearCurrentRoll = useCallback(() => setCurrentRoll(null), []);
   const clearLog = useCallback(() => { setLog([]); setCurrentRoll(null); }, []);
 
   return (
-    <DiceRollCtx.Provider value={{ log, currentRoll, roll, rollDamage, rollCombined, clearCurrentRoll, clearLog }}>
+    <DiceRollCtx.Provider value={{ log, currentRoll, roll, rollDamage, rollCombined, rollSum, clearCurrentRoll, clearLog }}>
       {children}
     </DiceRollCtx.Provider>
   );

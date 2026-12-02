@@ -2,6 +2,37 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Badge } from '@/components/ui/badge';
 import { useDiceRoll } from '../../context/DiceRollContext';
 
+/** "+3" / "− 2" / "" for a plain roll's modifier */
+function fmtMod(m?: number) { return !m ? '' : m > 0 ? ` + ${m}` : ` − ${-m}`; }
+
+/** A plain roll of any die: shows each die and the total, no successes */
+function SumBreakdown({ dice, dieType, modifier = 0, total }: { dice: number[]; dieType: number; modifier?: number; total: number }) {
+  const diceSum = dice.reduce((a, b) => a + b, 0);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 max-h-52 overflow-y-auto py-1">
+        {dice.map((d, i) => (
+          <div key={i} className={`min-w-10 h-10 px-1 rounded-lg flex items-center justify-center text-sm font-bold border-2 select-none ${
+            d === dieType ? 'bg-primary/20 border-primary text-primary' : 'bg-muted border-border text-foreground'
+          }`}>
+            {d}
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between pt-3 border-t border-border">
+        <div>
+          <span className="text-3xl font-bold text-foreground">{total}</span>
+          <span className="text-sm text-muted-foreground ml-2">total</span>
+        </div>
+        <div className="text-right text-xs text-muted-foreground">
+          <div>{dice.length} × d{dieType}{dice.length > 1 || modifier ? ` = ${diceSum}` : ''}</div>
+          {modifier !== 0 && <div>{diceSum}{fmtMod(modifier)} = {total}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const ADV_LABELS = { normal: 'Normal', advantage: 'Advantage', disadvantage: 'Disadvantage' };
 
 function DamageBreakdown({ dice, dieResult, dieType, multiplier, afterMult, successes, total }: {
@@ -129,6 +160,7 @@ export default function DiceResultModal() {
 
   const isCombined = currentRoll.rollType === 'offense-defense';
   const isDamage = currentRoll.rollType === 'damage';
+  const isSum = currentRoll.rollType === 'sum';
   const dieType = currentRoll.dieType ?? 6;
   const t = currentRoll.effectiveThreshold ?? 4;
   const advDiceCount = currentRoll.advantageDiceCount ?? 0;
@@ -141,7 +173,9 @@ export default function DiceResultModal() {
         <DialogHeader>
           <div className="flex items-center gap-2 flex-wrap">
             <DialogTitle className="text-base">{currentRoll.label}</DialogTitle>
-            {isDamage ? (
+            {isSum ? (
+              <Badge variant="outline" className="text-xs">{currentRoll.diceCount}d{dieType}{fmtMod(currentRoll.sumModifier)}</Badge>
+            ) : isDamage ? (
               <>
                 <Badge variant="outline" className="text-xs">{currentRoll.dieCount ?? 1}×D{dieType}</Badge>
                 <Badge variant="destructive" className="text-xs">Damage</Badge>
@@ -172,6 +206,8 @@ export default function DiceResultModal() {
             offenseSuccesses={currentRoll.offenseSuccesses ?? 0}
             defenseSuccesses={currentRoll.defenseSuccesses ?? 0}
           />
+        ) : isSum ? (
+          <SumBreakdown dice={currentRoll.dice} dieType={dieType} modifier={currentRoll.sumModifier} total={currentRoll.total} />
         ) : isDamage && currentRoll.dieResult != null ? (
           <DamageBreakdown
             dice={currentRoll.dice}
