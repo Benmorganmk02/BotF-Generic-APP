@@ -6,6 +6,8 @@ import { parseBattle } from '../../utils/battle';
 import type { BattleState } from '../../utils/battle';
 import { parseSpellCast } from '../../utils/battleSpell';
 import type { SpellCast } from '../../utils/battleSpell';
+import { parseExchange } from '../../utils/combat';
+import type { CombatExchange } from '../../utils/combat';
 import type { CharacterVisibility } from '../../utils/visibility';
 
 const TYPE_TO_DB: Record<string, 'Normal' | 'GM/NPC'> = {
@@ -553,7 +555,7 @@ export function subscribeToCampaign(campaignId: string, onChange: () => void): (
 export interface MapPing { id: string; x: number; y: number; senderId: string; name: string; gm: boolean }
 
 /** Pings travel over a Realtime broadcast channel (nothing is saved). `send` shows nothing locally; the caller shows its own. */
-export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; close: () => void } {
+export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; close: () => void } {
   const channel: RealtimeChannel = supabase
     .channel(`campaign-ping:${campaignId}`)
     .on('broadcast', { event: 'ping' }, (msg: { payload?: Partial<MapPing> }) => {
@@ -566,10 +568,16 @@ export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void
       const s = parseSpellCast(msg?.payload);
       if (s) onSpell?.(s);
     })
+    // An attack on the map: its rolls, the defense, the damage (nothing is saved)
+    .on('broadcast', { event: 'combat' }, (msg: { payload?: unknown }) => {
+      const x = parseExchange(msg?.payload);
+      if (x) onCombat?.(x);
+    })
     .subscribe();
   return {
     send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); },
     sendSpell: s => { void channel.send({ type: 'broadcast', event: 'spell', payload: s }); },
+    sendCombat: x => { void channel.send({ type: 'broadcast', event: 'combat', payload: x }); },
     close: () => { supabase.removeChannel(channel); },
   };
 }

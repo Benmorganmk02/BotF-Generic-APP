@@ -17,6 +17,7 @@ import type { AbilityEntry, InjuryLevel, InjuryLocation } from '../../types/char
 import { SpellBuilder } from '../tabs/MagicTab';
 import type { SpellMapLink } from '../tabs/MagicTab';
 import { useBattleSpell } from '../../context/BattleSpellContext';
+import { spellAttackDice } from '../../utils/combat';
 import BerzerkPanel from '../sheet/BerzerkPanel';
 import BoxTracker from '../sheet/BoxTracker';
 import RollButton from '../dice/RollButton';
@@ -55,7 +56,7 @@ export function NpcMagic() {
   const list = (names: string[]) => (names.length ? names.join(', ') : 'none');
   const mapLink: SpellMapLink | undefined = battle && onMap && !practice ? {
     onShape: shape => battle.setAiming(myId, shape),
-    onCast: (shape, info) => battle.cast(myId, shape, info),
+    onCast: (shape, info) => battle.cast(myId, shape, { ...info, attackDice: spellAttackDice(c) }),
     note: (
       <>
         <p className="text-foreground font-medium">Aim on the battle map above</p>

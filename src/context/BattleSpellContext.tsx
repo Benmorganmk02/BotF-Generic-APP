@@ -15,8 +15,9 @@ export interface BattleSpellLink {
   setAiming: (casterId: string, shape: SpellShape | null) => void;
   /** What the aimed spell hits where the crosshair is now. */
   hits: BattleSpellHits | null;
-  /** The spell was cast: show it on everyone's map. `amount` is its damage (or healing) per target. */
-  cast: (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string }) => void;
+  /** The spell was cast: show it on everyone's map. `amount` is its damage (or healing) per target;
+   * `attackDice` is the caster's spell attack roll, which each target hit rolls a defense against. */
+  cast: (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string; attackDice?: number }) => void;
 }
 
 const Ctx = createContext<BattleSpellLink | null>(null);

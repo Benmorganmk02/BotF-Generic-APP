@@ -24,7 +24,12 @@ const strokePath = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : '
 
 /** The battle grid: 1 metre squares, characters as 2x2 tokens. The GM can drag every token, a player only their own.
  * With the Draw tool the GM draws on the map; with the Ping tool anyone drops a marker everyone sees for a moment. */
-export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, tool = 'move', drawColor = '#ffffff', pings = [], onPing, onStroke, effectKind = 'fire', effectRadius = 2, onEffect, onEdit, spells = [], onAim, onHop }: {
+/** Combat on the map: the reach of the attack being aimed on this screen and who is in it, and the attacks going on. */
+export interface MapTargeting { attackerId: string; range: number; targetId?: string; inRange: ReadonlySet<string> }
+export interface AttackLine { key: string; from: string; to: string; state: 'pending' | 'hit' | 'miss' }
+const LINE_COLORS = { pending: '#facc15', hit: '#ef4444', miss: '#9ca3af' } as const;
+
+export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, tool = 'move', drawColor = '#ffffff', pings = [], onPing, onStroke, effectKind = 'fire', effectRadius = 2, onEffect, onEdit, spells = [], onAim, onHop, targeting, onPickTarget, attackLines = [] }: {
   battle: BattleState; isGM: boolean; viewerId: string; canMove: (t: BattleToken) => boolean;
   /** Reports a new square; returns where the token really ended up (a player can be held to their movement). */
   onMove: (id: string, x: number, y: number) => { x: number; y: number } | void;
@@ -42,6 +47,8 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
   onAim?: (p: Point) => void;
   /** A Chain jump marker was dropped here (null: dropped on nothing, so back to automatic). */
   onHop?: (index: number, p: Point | null) => void;
+  /** Combat: an attack being aimed here (tap a token to target it), and the attacks in progress (a line from attacker to target). */
+  targeting?: MapTargeting | null; onPickTarget?: (id: string) => void; attackLines?: AttackLine[];
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -60,7 +67,11 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
   const inside = (q: { x: number; y: number }): [number, number] => [r1(Math.max(0, Math.min(cols, q.x))), r1(Math.max(0, Math.min(rows, q.y)))];
 
   const startDrag = (e: React.PointerEvent, t: BattleToken) => {
+    // aiming an attack: a tap on another token targets it (a token that can be moved still drags if the pointer moves)
+    const picking = !!(targeting && onPickTarget && t.id !== targeting.attackerId);
+    if (picking && (tool !== 'move' || !canMove(t))) { e.preventDefault(); e.stopPropagation(); onPickTarget!(t.id); return; }
     if (tool !== 'move' || !canMove(t)) return;
+    if (picking) e.stopPropagation();
     const { id, x: tx, y: ty } = t;
     e.preventDefault();
     const p = toGrid(e.clientX, e.clientY);
@@ -82,6 +93,7 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       setDrag(null);
+      if (picking && last.x === tx && last.y === ty) onPickTarget!(id);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -247,6 +259,13 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
         return <EffectView key={fx.id} fx={at} interactive={tool === 'effect' && isGM} />;
       })}
       {spells.map(d => <SpellUnder key={d.key} d={d} />)}
+      {targeting && (() => {
+        const a = battle.tokens.find(k => k.id === targeting.attackerId);
+        if (!a) return null;
+        const ax = drag?.id === a.id ? drag.x : a.x, ay = drag?.id === a.id ? drag.y : a.y, r = targeting.range;
+        return <rect data-reach={a.id} x={ax - r} y={ay - r} width={TOKEN_SIZE + 2 * r} height={TOKEN_SIZE + 2 * r} rx={Math.min(0.6, r)} fill="#facc15" fillOpacity={0.07}
+          stroke="#facc15" strokeOpacity={0.8} strokeWidth={0.08} strokeDasharray="0.4 0.25" style={{ pointerEvents: 'none' }} />;
+      })()}
       {strokes.map(d => (
         <path key={d.id} data-drawing={d.id} d={strokePath(d.points)} fill="none" stroke={d.color} strokeWidth={0.22} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.9} style={{ pointerEvents: 'none' }} />
       ))}
@@ -277,6 +296,33 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
                 {left} / {WALK_SPEED} m
               </text>
             )}
+          </g>
+        );
+      })}
+      {targeting && battle.tokens.filter(t => t.id !== targeting.attackerId && (targeting.inRange.has(t.id) || t.id === targeting.targetId)).map(t => {
+        const isTarget = t.id === targeting.targetId, ok = targeting.inRange.has(t.id);
+        const x = drag?.id === t.id ? drag.x : t.x, y = drag?.id === t.id ? drag.y : t.y;
+        return (
+          <g key={`tg-${t.id}`} data-target-mark={t.id} data-in-range={ok ? '1' : '0'} style={{ pointerEvents: 'none' }}>
+            <rect x={x - 0.18} y={y - 0.18} width={TOKEN_SIZE + 0.36} height={TOKEN_SIZE + 0.36} rx={0.5} fill="none"
+              stroke={isTarget ? (ok ? '#ef4444' : '#9ca3af') : '#facc15'} strokeWidth={isTarget ? 0.16 : 0.08} strokeDasharray={isTarget ? undefined : '0.3 0.2'} />
+            {isTarget && <>
+              <line x1={x + TOKEN_SIZE / 2} y1={y - 0.5} x2={x + TOKEN_SIZE / 2} y2={y + 0.2} stroke={ok ? '#ef4444' : '#9ca3af'} strokeWidth={0.1} />
+              <line x1={x + TOKEN_SIZE / 2} y1={y + TOKEN_SIZE - 0.2} x2={x + TOKEN_SIZE / 2} y2={y + TOKEN_SIZE + 0.5} stroke={ok ? '#ef4444' : '#9ca3af'} strokeWidth={0.1} />
+              <line x1={x - 0.5} y1={y + TOKEN_SIZE / 2} x2={x + 0.2} y2={y + TOKEN_SIZE / 2} stroke={ok ? '#ef4444' : '#9ca3af'} strokeWidth={0.1} />
+              <line x1={x + TOKEN_SIZE - 0.2} y1={y + TOKEN_SIZE / 2} x2={x + TOKEN_SIZE + 0.5} y2={y + TOKEN_SIZE / 2} stroke={ok ? '#ef4444' : '#9ca3af'} strokeWidth={0.1} />
+            </>}
+          </g>
+        );
+      })}
+      {attackLines.map(l => {
+        const a = battle.tokens.find(k => k.id === l.from), b = battle.tokens.find(k => k.id === l.to);
+        if (!a || !b) return null;
+        const c = LINE_COLORS[l.state], h = TOKEN_SIZE / 2;
+        return (
+          <g key={l.key} data-attack-line={l.state} style={{ pointerEvents: 'none' }}>
+            <line x1={a.x + h} y1={a.y + h} x2={b.x + h} y2={b.y + h} stroke={c} strokeWidth={0.12} strokeOpacity={0.9} strokeDasharray={l.state === 'pending' ? '0.35 0.2' : undefined} strokeLinecap="round" />
+            <circle cx={b.x + h} cy={b.y + h} r={0.3} fill={c} stroke="#111827" strokeWidth={0.05} />
           </g>
         );
       })}

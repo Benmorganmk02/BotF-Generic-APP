@@ -30,6 +30,14 @@ import { chainEligible, spellColor } from '../utils/spellGeometry';
 import type { Point, SpellShape } from '../utils/spellGeometry';
 import { CAST_SHOW_MS } from '../components/campaign/SpellOverlay';
 import type { SpellDraw } from '../components/campaign/SpellOverlay';
+import CombatLog from '../components/campaign/CombatLog';
+import type { AttackLine } from '../components/campaign/BattleMap';
+import { BattleCombatProvider } from '../context/BattleCombatContext';
+import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
+import { defenseOptions, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
+import type { CombatExchange, DefenseOption } from '../utils/combat';
+import type { Advantage } from '../context/DiceRollContext';
+import type { InjuryLocation } from '../types/character';
 import type { Character } from '../types/character';
 import type { GetCharactersOutputType } from '../lib/api/characters';
 import { createDefaultCharacter } from '../utils/defaults';
@@ -569,7 +577,19 @@ export default function CampaignPage() {
   const lastWrite = useRef(0);
   // Pings on the map: shown for a few seconds, never saved
   const [pings, setPings] = useState<MapPing[]>([]);
-  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; close: () => void } | null>(null);
+  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; close: () => void } | null>(null);
+  // Combat on the map: the attacks going on (shared live, never saved), the character cards open on this screen (their
+  // sheets defend and take hits), and the attack being aimed here
+  const [exchanges, setExchanges] = useState<CombatExchange[]>([]);
+  const exRef = useRef<CombatExchange[]>([]);
+  const hiddenEx = useRef<Set<string>>(new Set());
+  const appliedHere = useRef<Set<string>>(new Set());
+  const sheets = useRef<Map<string, CombatSheet>>(new Map());
+  const [targeting, setTargeting] = useState<CombatTargeting | null>(null);
+  const registerSheet = useCallback((charId: string, sheet: CombatSheet) => {
+    sheets.current.set(charId, sheet);
+    return () => { if (sheets.current.get(charId) === sheet) sheets.current.delete(charId); };
+  }, []);
   // Magic on the map: the spell a character on this device is aiming (where its crosshair is, and any Chain jumps aimed
   // by hand), and the spells just cast by anyone, shown for a few seconds
   const [aiming, setAimingState] = useState<{ casterId: string; shape: SpellShape } | null>(null);
@@ -661,16 +681,18 @@ export default function CampaignPage() {
     const who = nameOf(s.casterId) ?? 'Someone';
     const hit = s.hitIds.map(nameOf).filter((n): n is string => !!n);
     toast(`${who} cast ${s.label}`, {
-      description: hit.length ? `${s.shape.isHealing ? `Heals ${s.amount} HP` : `${s.amount} ${s.shape.element.toLowerCase() || 'magic'} damage`} to ${hit.join(', ')}` : 'It hit nobody.',
+      description: hit.length ? `${s.shape.isHealing ? `Heals ${s.amount} HP` : `${s.amount} ${s.shape.element.toLowerCase() || 'magic'} damage`} to ${hit.join(', ')}${s.shape.isHealing ? '' : ' (each can roll to defend)'}` : 'It hit nobody.',
       duration: 8000,
     });
   }, [showCast, user?.id]);
+  const onRemoteCombat = useRef<(x: CombatExchange) => void>(() => {});
+  const onCombatMsg = useCallback((x: CombatExchange) => onRemoteCombat.current(x), []);
   useEffect(() => {
     if (!campaignId || !data) return;
-    const channel = openPingChannel(campaignId, showPing, onRemoteSpell);
+    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg);
     pingChannel.current = channel;
     return () => { channel.close(); pingChannel.current = null; };
-  }, [campaignId, !!data, showPing, onRemoteSpell]);
+  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg]);
 
   // Live, like the duels, for the GM and the players: the campaign row is pushed over Realtime, so combat starting and
   // every token move shows up as it happens. A slow refresh stays as a safety net if the connection drops. While this
@@ -803,7 +825,7 @@ export default function CampaignPage() {
     setHops(o => { const n = [...o]; n[index] = ok ? target!.id : undefined; return n; });
   };
   // The spell is cast: it goes off on this map at once and on everyone else's over Realtime
-  const castSpell = (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string }) => {
+  const castSpell = (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string; attackDice?: number }) => {
     const b = battleRef.current;
     const me = b?.tokens.find(t => t.id === casterId);
     const area = b && me && aimingRef.current?.casterId === casterId ? battleSpellArea(b, casterId, shape, aim, hops) : null;
@@ -815,12 +837,84 @@ export default function CampaignPage() {
     showCast(s);
     pingChannel.current?.sendSpell(s);
     const gm = !!dataRef.current?.campaign.isGM;
-    const names = b.tokens.filter(t => area.hitIds.has(t.id)).map(t => tokenName(t, user?.id ?? '', gm));
+    const hitTokens = b.tokens.filter(t => area.hitIds.has(t.id) && t.id !== casterId);
+    const names = hitTokens.map(t => tokenName(t, user?.id ?? '', gm));
+    // A damaging spell is an attack on everyone it hits: one spell attack roll, and each of them rolls a defense
+    const contested = !shape.isHealing && info.amount > 0 && (info.attackDice ?? 0) > 0 && hitTokens.length > 0;
+    const r = contested ? rollPool(info.attackDice!) : null;
+    if (r) {
+      for (const t of hitTokens) {
+        startAttack({
+          id: newExchangeId(), at: Date.now(), senderId: '', attackerId: casterId, targetId: t.id, kind: 'magic', gap: tokenGap(me, t),
+          attack: { name: info.label, dice: info.attackDice!, rolls: r.dice, successes: r.successes, threshold: r.threshold },
+          damage: { kind: 'fixed', sides: 6, count: 1, mult: 1, amount: info.amount, label: `${info.amount} damage` }, stage: 'defend',
+        });
+      }
+    }
     toast.success(`Cast ${info.label}`, {
-      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage`} to ${names.join(', ')}` : 'It hit nobody'}. ${info.mana}. Everyone on the map saw it.`,
+      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage`} to ${names.join(', ')}` : 'It hit nobody'}${r ? ` if they fail to defend (spell attack: ${r.successes} successes)` : ''}. ${info.mana}. Everyone on the map saw it.`,
       duration: 8000,
     });
   };
+
+  // ── Combat ────────────────────────────────────────────────────────────────
+  const meId = user?.id ?? '';
+  const amGM = () => !!dataRef.current?.campaign.isGM;
+  const tokenOf = (id: string) => battleRef.current?.tokens.find(t => t.id === id);
+  /** The screen that runs the target takes its hit and rolls its defense: the GM for an NPC, the player for their own character. */
+  const runsTarget = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t ? amGM() : t.kind === 'npc' ? amGM() : t.owner === meId; };
+  const charName = (id: string) => { const t = tokenOf(id); return t ? tokenName(t, meId, amGM()) : 'Someone'; };
+  /** Takes in a new or changed attack (from here or from someone else), and sends it on when this screen changed it. */
+  const upsertExchange = (incoming: CombatExchange, send: boolean) => {
+    let next = mergeExchange(exRef.current.find(e => e.id === incoming.id), incoming);
+    if (next.stage === 'done' && next.dmg && !next.applied && runsTarget(next) && !appliedHere.current.has(next.id)) {
+      appliedHere.current.add(next.id);
+      const sheet = sheets.current.get(next.targetId);
+      next = { ...next, applied: sheet
+        ? { auto: true, note: sheet.takeHit(next) }
+        : { auto: false, note: `${charName(next.targetId)}'s card is not open on the screen that runs it: change their health by hand.` } };
+      send = true;
+    }
+    const list = [...exRef.current.filter(e => e.id !== next.id), next].sort((a, b) => a.at - b.at).slice(-12);
+    exRef.current = list;
+    setExchanges(list);
+    if (send) pingChannel.current?.sendCombat(next);
+    return next;
+  };
+  const startAttack = (ex: CombatExchange) => {
+    const sent = upsertExchange({ ...ex, senderId: meId }, true);
+    if (runsTarget(sent)) toast.warning(`${charName(sent.attackerId)} attacks ${charName(sent.targetId)}`, { description: 'Roll a defense under the map.', duration: 8000 });
+  };
+  onRemoteCombat.current = (x: CombatExchange) => {
+    const isNew = !exRef.current.some(e => e.id === x.id);
+    const next = upsertExchange(x, false);
+    if (isNew && next.stage === 'defend' && runsTarget(next)) {
+      toast.warning(`${charName(next.attackerId)} attacks ${charName(next.targetId)}!`, { description: `${next.attack.successes} successes with ${next.attack.name}. Roll a defense under the map.`, duration: 10000 });
+    }
+  };
+  /** The live sheet of a character (its open card), or the campaign copy. */
+  const sheetOf = (id: string): Character | null => {
+    const live = sheets.current.get(id)?.getChar();
+    if (live) return live;
+    const row = dataRef.current?.characters.find(c => c.id === id);
+    try { return row ? (JSON.parse(row.data) as Character) : null; } catch { return null; }
+  };
+  const defenseFor = (ex: CombatExchange): DefenseOption[] | null => {
+    if (!(runsTarget(ex) || amGM())) return null;
+    const c = sheetOf(ex.targetId);
+    return c ? defenseOptions(c, ex.kind) : null;
+  };
+  const defend = (ex: CombatExchange, o: DefenseOption, adv: Advantage) => {
+    const r = rollPool(o.dice, adv, { advDice: o.advDice, guaranteed: o.guaranteed, disLvl: o.disLvl });
+    upsertExchange(resolveDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }), true);
+  };
+  const typedDefense = (ex: CombatExchange, n: number | null) =>
+    upsertExchange(resolveDefense(ex, { name: n === null ? 'No defense' : 'Typed in', dice: 0, rolls: [], successes: n ?? 0, threshold: 4, by: n === null ? 'none' : 'typed' }), true);
+  const rollDamageFor = (ex: CombatExchange, loc: InjuryLocation) => upsertExchange(rollExchangeDamage(ex, loc), true);
+  const applierName = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t || t.kind === 'npc' ? 'the GM' : t.owner === meId ? 'you' : 'their player'; };
+  const shownExchanges = exchanges.filter(e => !hiddenEx.current.has(e.id));
+  const dismissExchange = (id: string) => { hiddenEx.current.add(id); setExchanges(l => [...l]); };
+  const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); };
 
   // The GM's drawing: the stroke so far, sent on as it grows
   // The GM's magic effects (fire, ice...): placed or moved on the map, sent on as they change
@@ -960,6 +1054,26 @@ export default function CampaignPage() {
     </>
   ) : null;
 
+  // Combat on the map: the reach of the attack aimed here, the attacks in progress, and the link to the Attack tabs
+  const aimingAttack = mapOpen && targeting && battle!.tokens.some(t => t.id === targeting.attackerId) ? targeting : null;
+  const reach = aimingAttack ? targetsInReach(battle!, aimingAttack.attackerId, aimingAttack.range) : [];
+  const mapTargeting = aimingAttack ? { ...aimingAttack, inRange: new Set(reach.filter(r => r.inRange).map(r => r.token.id)) } : null;
+  const aimedAt = aimingAttack?.targetId ? reach.find(r => r.token.id === aimingAttack.targetId) : undefined;
+  const combatNote = aimingAttack ? (
+    <>
+      <span className="font-semibold">{nameOf(aimingAttack.attackerId)}</span> is aiming {aimingAttack.label ?? 'an attack'} (reach {aimingAttack.range} m, the yellow box).{' '}
+      {aimedAt ? <>Target: <span className="font-semibold">{nameOf(aimedAt.token.id)}</span>, {aimedAt.gap} m{aimedAt.inRange ? '.' : <span className="text-destructive font-semibold"> (out of reach)</span>}</> : 'Tap a token to target it.'}
+      <span className="text-muted-foreground"> Roll it from the Attack tab of {nameOf(aimingAttack.attackerId)} below.</span>
+    </>
+  ) : null;
+  const now = Date.now();
+  const attackLines: AttackLine[] = shownExchanges.filter(e => e.stage === 'defend' || e.stage === 'damage' || now - e.at < 60000).slice(-6)
+    .map(e => ({ key: e.id, from: e.attackerId, to: e.targetId, state: e.stage === 'defend' ? 'pending' : e.outcome?.hit ? 'hit' : 'miss' }));
+  const combatLink: BattleCombatLink = {
+    battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
+  };
+  const pickTarget = (id: string) => setTargeting(t => (t && t.attackerId !== id ? { ...t, targetId: id } : t));
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -1026,10 +1140,14 @@ export default function CampaignPage() {
 
       {/* Roster */}
       <BattleSpellProvider value={spellLink}>
+      <BattleCombatProvider value={combatLink}>
       <div className="max-w-4xl mx-auto p-4 space-y-4">
         {battle?.active && (
           <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={moveToken_} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
-            spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote} />
+            spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote}
+            targeting={mapTargeting} onPickTarget={pickTarget} attackLines={attackLines} combatNote={combatNote}
+            below={<CombatLog exchanges={shownExchanges} nameOf={nameOf} defenseFor={defenseFor} canOverride={e => e.senderId === meId || isGM} canDamage={e => e.senderId === meId || isGM}
+              applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
         )}
 
         {/* Player: the active character's health, stamina, mana, turns and attacks, without opening the sheet */}
@@ -1128,6 +1246,7 @@ export default function CampaignPage() {
           </div>
         )}
       </div>
+      </BattleCombatProvider>
       </BattleSpellProvider>
 
       {/* Dialogs */}

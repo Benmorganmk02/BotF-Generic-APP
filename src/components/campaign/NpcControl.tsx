@@ -9,6 +9,9 @@ import { getHPMax, getStaminaMax, getManaMax } from '../../utils/mechanics';
 import { changeSig } from '../../utils/charSig';
 import type { Character } from '../../types/character';
 import NpcAttacks from './NpcAttacks';
+import NpcAttack from './NpcAttack';
+import { useBattleCombat } from '../../context/BattleCombatContext';
+import { applyHit } from '../../utils/combat';
 import OpponentCounter from '../sheet/OpponentCounter';
 import TurnTracker from '../sheet/TurnTracker';
 import DiceResultModal from '../dice/DiceResultModal';
@@ -86,6 +89,28 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   const inFlight = useRef<Promise<void> | null>(null);
   const queued = useRef(false);
   const warnedBlocked = useRef(false);
+
+  // On the campaign battle map: this card's sheet defends against attacks and takes their damage
+  const combat = useBattleCombat();
+  useEffect(() => {
+    if (!combat) return;
+    return combat.register(npc.id, {
+      getChar: () => latest.current,
+      takeHit: ex => {
+        const cur = latest.current;
+        if (!cur) return '';
+        const { character, note } = applyHit(cur, ex);
+        const prev = { hitPoints: cur.hitPoints, armor: cur.armor, injuries: cur.injuries };
+        latest.current = character;
+        setChar(character);
+        toast.warning(`${cur.name} was hit`, {
+          description: note, duration: 10000,
+          action: { label: 'Undo', onClick: () => setChar(p => (p ? { ...p, ...prev } : p)) },
+        });
+        return note;
+      },
+    });
+  }, [combat?.register, npc.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setCharacter = (u: Character | ((p: Character) => Character)) =>
     setChar(prev => (prev ? (typeof u === 'function' ? u(prev) : u) : prev));
@@ -221,8 +246,9 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
         <Vital label="Mana" value={Math.min(char.mana.current, manaMax)} max={manaMax} onChange={setMana} onAdjust={adjust('mana', manaMax)} barClass="bg-blue-500" />
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab === 'attack' && !combat?.battle?.active ? 'weapons' : tab} onValueChange={setTab}>
         <TabsList className="h-8 w-full">
+          {combat?.battle?.active && <TabsTrigger value="attack" className="flex-1 text-xs py-1 px-1">Attack</TabsTrigger>}
           <TabsTrigger value="weapons" className="flex-1 text-xs py-1 px-1">Weapons</TabsTrigger>
           <TabsTrigger value="magic" className="flex-1 text-xs py-1 px-1">Magic</TabsTrigger>
           <TabsTrigger value="abilities" className="flex-1 text-xs py-1 px-1">Abilities</TabsTrigger>
@@ -237,6 +263,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
           </div>
           <NpcAttacks />
         </TabsContent>
+        {combat?.battle?.active && <TabsContent value="attack" className="mt-2"><NpcAttack onOpenMagic={() => setTab('magic')} /></TabsContent>}
         <TabsContent value="magic" className="mt-2"><NpcMagic /></TabsContent>
         <TabsContent value="abilities" className="mt-2"><NpcAbilities /></TabsContent>
         <TabsContent value="armor" className="mt-2"><NpcArmor /></TabsContent>

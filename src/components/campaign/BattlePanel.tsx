@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { BattleState, BattleToken, Drawing, EffectKind, MapEffect } from '../../utils/battle';
 import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsertEffect, removeEffect, clearEffects, addToken, removeToken, setHostile, setLabel, undoStroke, clearDrawings, defaultNpcBase, resizeBattle, resetMovement, stepMapSize, WALK_SPEED, GM_COLORS, PLAYER_COLORS } from '../../utils/battle';
 import BattleMap from './BattleMap';
-import type { MapTool } from './BattleMap';
+import type { MapTool, MapTargeting, AttackLine } from './BattleMap';
 import { EFFECT_STYLES } from './EffectView';
 import type { SpellDraw } from './SpellOverlay';
 import type { Point } from '../../utils/spellGeometry';
@@ -19,13 +19,15 @@ const isNpcChar = (c: CampaignChar) => c.characterType === 'gm' || c.isNpc;
 
 /** The battle map for a running combat. Everyone in the campaign sees the map and a player moves their own token; the
  * GM moves every token, adds characters to it, and sets whether each NPC is friendly or hostile. */
-export default function BattlePanel({ battle, characters, isGM, viewerId, onChange, onMoveToken, onEnd, onExit, pings, onPing, onDrawStroke, onEffect, onEdit, spells, onAim, onHop, spellNote }: {
+export default function BattlePanel({ battle, characters, isGM, viewerId, onChange, onMoveToken, onEnd, onExit, pings, onPing, onDrawStroke, onEffect, onEdit, spells, onAim, onHop, spellNote, targeting, onPickTarget, attackLines, combatNote, below }: {
   battle: BattleState; characters: CampaignChar[]; isGM: boolean; viewerId: string;
   onChange: (next: BattleState) => void; onMoveToken: (id: string, x: number, y: number) => { x: number; y: number } | void; onEnd: () => void; onExit: () => void;
   pings: MapPing[]; onPing: (x: number, y: number) => void; onDrawStroke: (s: Drawing) => void; onEffect: (e: MapEffect) => void;
   onEdit: (fn: (b: BattleState) => BattleState) => void;
   /** Magic: the spell being aimed here and the ones just cast, and what the aimed one hits (shown above the map). */
   spells?: SpellDraw[]; onAim?: (p: Point) => void; onHop?: (index: number, p: Point | null) => void; spellNote?: React.ReactNode;
+  /** Combat: the attack being aimed here, the attacks going on, a note above the map, and the attack log under it. */
+  targeting?: MapTargeting | null; onPickTarget?: (id: string) => void; attackLines?: AttackLine[]; combatNote?: React.ReactNode; below?: React.ReactNode;
 }) {
   const [tool, setTool] = useState<MapTool>('move');
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
@@ -104,11 +106,13 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
       </div>
 
       {spellNote && <div className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs text-foreground" aria-live="polite">{spellNote}</div>}
+      {combatNote && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-foreground" aria-live="polite">{combatNote}</div>}
 
       <BattleMap battle={battle} isGM={isGM} viewerId={viewerId} spells={spells} onAim={onAim} onHop={onHop}
         canMove={t => isGM || (t.kind === 'pc' && t.owner === viewerId)}
         onMove={onMoveToken} tool={tool} drawColor={drawColor} pings={pings} onPing={onPing} onStroke={onDrawStroke}
-        effectKind={fxKind} effectRadius={fxRadius} onEffect={onEffect} onEdit={onEdit} />
+        effectKind={fxKind} effectRadius={fxRadius} onEffect={onEffect} onEdit={onEdit} targeting={targeting} onPickTarget={onPickTarget} attackLines={attackLines} />
+      {below}
 
       {/* legend: the colours mean different things to the GM and to a player */}
       <div className="flex items-center gap-x-4 gap-y-1 flex-wrap text-xs text-muted-foreground">
