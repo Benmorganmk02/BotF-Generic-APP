@@ -9,7 +9,9 @@
 ## No Star Wars content (very important, for copyright reasons)
 - This app must **never** contain Star Wars names, terms, lore or assets: no Force, Jedi, Sith, lightsabers,
   Star Wars species, factions, planets, ships or characters, and no "Star Wars" text.
-- **BotF** (`BotF-App`) is a **separate** Star Wars app. Keep the two apart.
+- **BotF** (the `Balance-of-the-Force` repo; `BotF-App` is its old Zite copy) is a **separate** Star Wars app. Keep the two apart.
+- BotF and BotV share **one Supabase project** (shared logins). BotV's tables are in the `public` schema; BotF's are in
+  `botf`. Never touch the `botf` schema from here.
 - Only work on this repo when the user says **BotV**. If it's not clear which app they mean, ask.
 - Never edit, sync or merge the two repos automatically.
 - **Moving something from BotF to BotV** (only when the user asks): carry over only the mechanics and code structure.
