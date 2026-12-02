@@ -116,3 +116,41 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Phones & tablets (touchscreens only; desktop is unaffected) ── */
+@media (pointer: coarse) {
+  /* iOS zooms the page in when you tap a text box with text under 16px */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+  /* Easier to hit small buttons: an invisible 6px tap margin around every button */
+  button {
+    position: relative;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+  /* No page-wide sideways scrolling */
+  html,
+  body {
+    overflow-x: clip;
+  }
+}
+
+/* Buttons that only appear when you hover with a mouse; always visible on touchscreens */
+@media (hover: hover) and (pointer: fine) {
+  .hover-reveal {
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+  .group:hover .hover-reveal,
+  .group:focus-within .hover-reveal,
+  .hover-reveal:focus-visible {
+    opacity: 1;
+  }
+}

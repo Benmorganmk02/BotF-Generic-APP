@@ -122,11 +122,11 @@ export default function TurnTracker({ variant }: { variant: 'bar' | 'card' }) {
         </div>
         <div className="flex items-center gap-3 rounded-md border border-border bg-muted/30 px-3 py-2.5">
           <Shield className="h-5 w-5 text-accent-foreground shrink-0" />
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <div className="text-2xl font-bold text-foreground leading-none">{reactionsLeft}<span className="text-sm font-normal text-muted-foreground"> / {reactionsMax}</span></div>
             <Pips left={reactionsLeft} max={reactionsMax} onChange={setReactionsLeft} filledClass="bg-accent-foreground" size="md" label="Reaction" />
             <div className="text-xs text-muted-foreground">Reactions per turn</div>
-            <div className="text-[10px] text-muted-foreground font-mono">
+            <div className="text-[10px] text-muted-foreground font-mono break-words">
               1 + ⌊(STR{a.str}+DEX{a.dex}+WIS{a.wis}+INT{a.int}) / 8⌋ = 1+{bonusReactions}
             </div>
           </div>

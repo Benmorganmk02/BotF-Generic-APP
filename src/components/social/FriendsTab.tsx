@@ -213,7 +213,7 @@ export default function FriendsTab() {
                   <Button size="sm" variant="outline" className="h-8 text-xs gap-1" onClick={() => setViewFriend(f)}>
                     <Sword className="h-3 w-3" />Characters<ChevronRight className="h-3 w-3" />
                   </Button>
-                  <Button size="icon" variant="ghost" className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity text-destructive"
+                  <Button size="icon" variant="ghost" className="h-8 w-8 hover-reveal text-destructive"
                     onClick={() => setRemoveTarget(f)}><UserX className="h-3.5 w-3.5" /></Button>
                 </div>
               </div>

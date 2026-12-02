@@ -112,15 +112,15 @@ export default function CharacterListPage() {
         )}
 
         <Tabs defaultValue="characters">
-          <TabsList className={`mb-4 ${!isLoggedIn ? 'opacity-60' : ''}`}>
-            <TabsTrigger value="characters" className="flex items-center gap-1.5">
-              <Sword className="h-3.5 w-3.5" />Characters
+          <TabsList className={`mb-4 max-sm:grid max-sm:w-full max-sm:grid-cols-3 ${!isLoggedIn ? 'opacity-60' : ''}`}>
+            <TabsTrigger value="characters" className="flex items-center gap-1.5 max-sm:px-1 max-sm:text-xs">
+              <Sword className="h-3.5 w-3.5 max-[379px]:hidden" />Characters
             </TabsTrigger>
-            <TabsTrigger value="friends" disabled={!isLoggedIn} className="flex items-center gap-1.5">
-              <Users className="h-3.5 w-3.5" />Friends
+            <TabsTrigger value="friends" disabled={!isLoggedIn} className="flex items-center gap-1.5 max-sm:px-1 max-sm:text-xs">
+              <Users className="h-3.5 w-3.5 max-[379px]:hidden" />Friends
             </TabsTrigger>
-            <TabsTrigger value="campaigns" disabled={!isLoggedIn} className="flex items-center gap-1.5">
-              <Swords className="h-3.5 w-3.5" />Campaigns
+            <TabsTrigger value="campaigns" disabled={!isLoggedIn} className="flex items-center gap-1.5 max-sm:px-1 max-sm:text-xs">
+              <Swords className="h-3.5 w-3.5 max-[379px]:hidden" />Campaigns
             </TabsTrigger>
           </TabsList>
 
@@ -150,7 +150,7 @@ export default function CharacterListPage() {
                     className="rounded-xl border border-border bg-card p-4 hover:border-primary/50 transition-colors cursor-pointer group relative"
                     onClick={() => navigate(`/sheet/${char.id}`)}>
                     <div className="absolute top-2 right-2">
-                      <Button size="icon" variant="ghost" className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity"
+                      <Button size="icon" variant="ghost" className="h-7 w-7 hover-reveal"
                         onClick={e => { e.stopPropagation(); setDeleteTarget(char); }}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

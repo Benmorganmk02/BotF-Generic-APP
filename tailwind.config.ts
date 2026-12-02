@@ -85,7 +85,11 @@ const tailwindConfig: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // `touch:` applies only on touchscreens (phones/tablets), so desktop layouts are untouched
+    ({ addVariant }: { addVariant: (name: string, def: string) => void }) => addVariant("touch", "@media (pointer: coarse)"),
+  ],
 };
 
 export default tailwindConfig;

@@ -156,7 +156,7 @@ function CampaignCard({ campaign, onOpen, onDelete }: { campaign: Campaign; onOp
     <div className="rounded-xl border border-border bg-card p-4 hover:border-primary/50 transition-colors cursor-pointer group relative"
       onClick={onOpen}>
       {onDelete && (
-        <Button size="icon" variant="ghost" className="absolute top-2 right-2 h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity text-destructive"
+        <Button size="icon" variant="ghost" className="absolute top-2 right-2 h-7 w-7 hover-reveal text-destructive"
           onClick={e => { e.stopPropagation(); onDelete(); }}>
           <Trash2 className="h-3.5 w-3.5" />
         </Button>

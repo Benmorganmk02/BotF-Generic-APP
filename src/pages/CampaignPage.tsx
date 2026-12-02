@@ -1089,7 +1089,7 @@ function CharacterCard({ char, isGM, onOpen, onRemove, onAssign, onVisibility, o
         ${char.canEdit ? 'hover:border-primary/50 cursor-pointer' : 'opacity-80'}`}
       onClick={onOpen}
     >
-      <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-2 right-2 flex gap-1 hover-reveal">
         {isGM && char.isUnassigned && (
           <Button size="icon" variant="ghost" className="h-7 w-7 text-primary"
             onClick={e => { e.stopPropagation(); onAssign(); }} title="Assign player">
