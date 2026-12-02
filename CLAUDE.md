@@ -1,0 +1,20 @@
+# BotV App (Blades of the Valorous) — project rules
+
+## Identity
+- **BotV** ("Blades of the Valorous") is set in the owner's **own original fantasy world** (e.g. Malconia, with
+  Krönur / Algeir / Skøl currency).
+- The repo is named `BotF-Generic-APP` for historical reasons, but **this is BotV**.
+- Stack: Vite + React + TypeScript + Tailwind, with Supabase (`supabase/` holds the SQL).
+
+## No Star Wars content (very important, for copyright reasons)
+- This app must **never** contain Star Wars names, terms, lore or assets: no Force, Jedi, Sith, lightsabers,
+  Star Wars species, factions, planets, ships or characters, and no "Star Wars" text.
+- **BotF** (`BotF-App`) is a **separate** Star Wars app. Keep the two apart.
+- Only work on this repo when the user says **BotV**. If it's not clear which app they mean, ask.
+- Never edit, sync or merge the two repos automatically.
+- **Moving something from BotF to BotV** (only when the user asks): carry over only the mechanics and code structure.
+  Rename or remove anything Star Wars-specific, and before finishing, search the changes for Star Wars terms.
+  List anything uncertain for the user to check.
+
+## Working across phone and computer
+See `SYNCING.md`. GitHub is the master copy. Cloud sessions work on a `claude/...` branch, never directly on `main`.
