@@ -18,10 +18,18 @@ import CreateCharacterDialog from '../components/CreateCharacterDialog';
 import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
-import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, WALK_SPEED } from '../utils/battle';
+import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED } from '../utils/battle';
 import type { Drawing, MapEffect } from '../utils/battle';
 import type { BattleState } from '../utils/battle';
 import { usePersistedState } from '../utils/usePersistedState';
+import { BattleSpellProvider } from '../context/BattleSpellContext';
+import type { BattleSpellLink } from '../context/BattleSpellContext';
+import { battleSpellArea, spellTokens, startingAim, tokenAt } from '../utils/battleSpell';
+import type { SpellCast } from '../utils/battleSpell';
+import { chainEligible, spellColor } from '../utils/spellGeometry';
+import type { Point, SpellShape } from '../utils/spellGeometry';
+import { CAST_SHOW_MS } from '../components/campaign/SpellOverlay';
+import type { SpellDraw } from '../components/campaign/SpellOverlay';
 import type { Character } from '../types/character';
 import type { GetCharactersOutputType } from '../lib/api/characters';
 import { createDefaultCharacter } from '../utils/defaults';
@@ -543,6 +551,8 @@ export default function CampaignPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [data, setData] = useState<GetCampaignCharactersOutputType | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const [friends, setFriends] = useState<Friend[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -559,7 +569,13 @@ export default function CampaignPage() {
   const lastWrite = useRef(0);
   // Pings on the map: shown for a few seconds, never saved
   const [pings, setPings] = useState<MapPing[]>([]);
-  const pingChannel = useRef<{ send: (p: MapPing) => void; close: () => void } | null>(null);
+  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; close: () => void } | null>(null);
+  // Magic on the map: the spell a character on this device is aiming (where its crosshair is, and any Chain jumps aimed
+  // by hand), and the spells just cast by anyone, shown for a few seconds
+  const [aiming, setAimingState] = useState<{ casterId: string; shape: SpellShape } | null>(null);
+  const [aim, setAim] = useState<Point>({ x: 0, y: 0 });
+  const [hops, setHops] = useState<Array<string | undefined>>([]);
+  const [casts, setCasts] = useState<SpellCast[]>([]);
   const lastPing = useRef(0);
   const movedHere = useRef<Set<string>>(new Set()); // tokens this device moved since the map last matched the server
   const refreshSeq = useRef(0);
@@ -630,12 +646,31 @@ export default function CampaignPage() {
     setPings(prev => [...prev.filter(k => k.id !== p.id), p]);
     window.setTimeout(() => setPings(prev => prev.filter(k => k.id !== p.id)), 4500);
   }, []);
+  const showCast = useCallback((s: SpellCast) => {
+    setCasts(prev => [...prev.filter(k => k.id !== s.id), s].slice(-6));
+    window.setTimeout(() => setCasts(prev => prev.filter(k => k.id !== s.id)), CAST_SHOW_MS);
+  }, []);
+  // Someone else cast a spell: show it on the map, and say what it did, with the names this viewer may see
+  const onRemoteSpell = useCallback((s: SpellCast) => {
+    showCast(s);
+    const b = battleRef.current;
+    if (!b) return;
+    const me = user?.id ?? '';
+    const gm = !!dataRef.current?.campaign.isGM;
+    const nameOf = (id: string) => { const t = b.tokens.find(k => k.id === id); return t ? tokenName(t, me, gm) : null; };
+    const who = nameOf(s.casterId) ?? 'Someone';
+    const hit = s.hitIds.map(nameOf).filter((n): n is string => !!n);
+    toast(`${who} cast ${s.label}`, {
+      description: hit.length ? `${s.shape.isHealing ? `Heals ${s.amount} HP` : `${s.amount} ${s.shape.element.toLowerCase() || 'magic'} damage`} to ${hit.join(', ')}` : 'It hit nobody.',
+      duration: 8000,
+    });
+  }, [showCast, user?.id]);
   useEffect(() => {
     if (!campaignId || !data) return;
-    const channel = openPingChannel(campaignId, showPing);
+    const channel = openPingChannel(campaignId, showPing, onRemoteSpell);
     pingChannel.current = channel;
     return () => { channel.close(); pingChannel.current = null; };
-  }, [campaignId, !!data, showPing]);
+  }, [campaignId, !!data, showPing, onRemoteSpell]);
 
   // Live, like the duels, for the GM and the players: the campaign row is pushed over Realtime, so combat starting and
   // every token move shows up as it happens. A slow refresh stays as a safety net if the connection drops. While this
@@ -740,6 +775,53 @@ export default function CampaignPage() {
     showPing(p);
     pingChannel.current?.send(p);
   };
+  // Magic: a character card's Spell Builder reports the spell it has built; the first time a character aims, the
+  // crosshair starts on the nearest enemy
+  const aimingRef = useRef(aiming);
+  aimingRef.current = aiming;
+  const setAiming = (casterId: string, shape: SpellShape | null) => {
+    const prev = aimingRef.current;
+    if (!shape) { if (prev?.casterId === casterId) { aimingRef.current = null; setAimingState(null); } return; }
+    if (prev?.casterId === casterId && JSON.stringify(prev.shape) === JSON.stringify(shape)) return;
+    if (prev?.casterId !== casterId) {
+      const b = battleRef.current;
+      if (b) setAim(startingAim(b, casterId));
+      setHops([]);
+    }
+    const next = { casterId, shape };
+    aimingRef.current = next;
+    setAimingState(next);
+  };
+  // A Chain jump marker dropped on an enemy the Chain can reach aims that jump there; anywhere else, back to automatic
+  const dropHop = (index: number, p: Point | null) => {
+    const b = battleRef.current, a = aimingRef.current;
+    if (!b || !a) return;
+    const area = battleSpellArea(b, a.casterId, a.shape, aim, hops);
+    const on = p ? tokenAt(b, p) : undefined;
+    const target = on ? spellTokens(b, a.casterId)?.tokens.find(t => t.id === on.id && t.kind === 'enemy') : undefined;
+    const ok = !!(target && area?.primary && chainEligible(area.primary, target));
+    setHops(o => { const n = [...o]; n[index] = ok ? target!.id : undefined; return n; });
+  };
+  // The spell is cast: it goes off on this map at once and on everyone else's over Realtime
+  const castSpell = (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string }) => {
+    const b = battleRef.current;
+    const me = b?.tokens.find(t => t.id === casterId);
+    const area = b && me && aimingRef.current?.casterId === casterId ? battleSpellArea(b, casterId, shape, aim, hops) : null;
+    if (!b || !me || !area) { toast.success(`Cast ${info.label}`, { description: info.mana }); return; }
+    const s: SpellCast = {
+      id: Math.random().toString(36).slice(2, 10), senderId: user?.id ?? '', casterId, from: { x: me.x, y: me.y }, aim, hops,
+      shape, hitIds: [...area.hitIds], amount: info.amount, label: info.label,
+    };
+    showCast(s);
+    pingChannel.current?.sendSpell(s);
+    const gm = !!dataRef.current?.campaign.isGM;
+    const names = b.tokens.filter(t => area.hitIds.has(t.id)).map(t => tokenName(t, user?.id ?? '', gm));
+    toast.success(`Cast ${info.label}`, {
+      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage`} to ${names.join(', ')}` : 'It hit nobody'}. ${info.mana}. Everyone on the map saw it.`,
+      duration: 8000,
+    });
+  };
+
   // The GM's drawing: the stroke so far, sent on as it grows
   // The GM's magic effects (fire, ice...): placed or moved on the map, sent on as they change
   // The GM edits the map itself (erase a drawing, the right-click menu): always on the newest map
@@ -846,6 +928,38 @@ export default function CampaignPage() {
   const myChars = isGM ? [] : (data?.characters ?? []).filter(c => c.canEdit && !c.isUnassigned);
   const activeChar = myChars.find(c => c.id === activeCharId) ?? myChars[0] ?? null;
 
+  // Magic on the map: what the aimed spell covers and hits, and the spells just cast
+  const viewer = user?.id ?? '';
+  const mapOpen = !!battle?.active;
+  const aimArea = mapOpen && aiming ? battleSpellArea(battle!, aiming.casterId, aiming.shape, aim, hops) : null;
+  const spellDraws: SpellDraw[] = [];
+  if (mapOpen) {
+    for (const c of casts) {
+      const a = battleSpellArea(battle!, c.casterId, c.shape, c.aim, c.hops, c.from);
+      if (a) spellDraws.push({ key: c.id, shape: c.shape, area: { ...a, hitIds: new Set(c.hitIds) }, aim: c.aim, color: spellColor(c.shape), cast: true });
+    }
+    if (aiming && aimArea) spellDraws.push({ key: `aim-${aiming.casterId}`, shape: aiming.shape, area: aimArea, aim, color: spellColor(aiming.shape) });
+  }
+  const nameOf = (id: string) => { const t = battle?.tokens.find(k => k.id === id); return t ? tokenName(t, viewer, isGM) : ''; };
+  const aimSides = aiming && battle ? spellTokens(battle, aiming.casterId) : null;
+  const spellHits = aimArea && aimSides ? {
+    enemies: aimSides.tokens.filter(t => t.kind === 'enemy' && aimArea.hitIds.has(t.id)).map(t => nameOf(t.id)),
+    allies: aimSides.tokens.filter(t => t.kind === 'ally' && aimArea.hitIds.has(t.id)).map(t => nameOf(t.id)),
+    casterInArea: aimArea.casterInArea,
+  } : null;
+  const spellLink: BattleSpellLink = {
+    onMap: id => mapOpen && !!battle?.tokens.some(t => t.id === id),
+    aimingId: aimArea ? aiming!.casterId : null,
+    setAiming, hits: spellHits, cast: castSpell,
+  };
+  const spellNote = aiming && spellHits ? (
+    <>
+      <span className="font-semibold">{nameOf(aiming.casterId)}</span> is aiming {aiming.shape.boltName}: drag the crosshair{aimArea?.chainTargets.length ? ' (and the numbered Chain markers)' : ''}.{' '}
+      {aiming.shape.isHealing ? 'Reaches' : 'Hits'}: {spellHits.enemies.length || spellHits.allies.length ? [...spellHits.enemies, ...spellHits.allies.map(n => `${n} (ally)`)].join(', ') : 'nobody yet'}.
+      <span className="text-muted-foreground"> Cast it from the Magic tab of {nameOf(aiming.casterId)} below. Only you see this until it is cast.</span>
+    </>
+  ) : null;
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -911,9 +1025,11 @@ export default function CampaignPage() {
       )}
 
       {/* Roster */}
+      <BattleSpellProvider value={spellLink}>
       <div className="max-w-4xl mx-auto p-4 space-y-4">
         {battle?.active && (
-          <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={moveToken_} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap} />
+          <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={moveToken_} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
+            spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote} />
         )}
 
         {/* Player: the active character's health, stamina, mana, turns and attacks, without opening the sheet */}
@@ -1012,6 +1128,7 @@ export default function CampaignPage() {
           </div>
         )}
       </div>
+      </BattleSpellProvider>
 
       {/* Dialogs */}
       {isGM && campaignId && (

@@ -5,6 +5,8 @@ import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsert
 import BattleMap from './BattleMap';
 import type { MapTool } from './BattleMap';
 import { EFFECT_STYLES } from './EffectView';
+import type { SpellDraw } from './SpellOverlay';
+import type { Point } from '../../utils/spellGeometry';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,11 +19,13 @@ const isNpcChar = (c: CampaignChar) => c.characterType === 'gm' || c.isNpc;
 
 /** The battle map for a running combat. Everyone in the campaign sees the map and a player moves their own token; the
  * GM moves every token, adds characters to it, and sets whether each NPC is friendly or hostile. */
-export default function BattlePanel({ battle, characters, isGM, viewerId, onChange, onMoveToken, onEnd, onExit, pings, onPing, onDrawStroke, onEffect, onEdit }: {
+export default function BattlePanel({ battle, characters, isGM, viewerId, onChange, onMoveToken, onEnd, onExit, pings, onPing, onDrawStroke, onEffect, onEdit, spells, onAim, onHop, spellNote }: {
   battle: BattleState; characters: CampaignChar[]; isGM: boolean; viewerId: string;
   onChange: (next: BattleState) => void; onMoveToken: (id: string, x: number, y: number) => { x: number; y: number } | void; onEnd: () => void; onExit: () => void;
   pings: MapPing[]; onPing: (x: number, y: number) => void; onDrawStroke: (s: Drawing) => void; onEffect: (e: MapEffect) => void;
   onEdit: (fn: (b: BattleState) => BattleState) => void;
+  /** Magic: the spell being aimed here and the ones just cast, and what the aimed one hits (shown above the map). */
+  spells?: SpellDraw[]; onAim?: (p: Point) => void; onHop?: (index: number, p: Point | null) => void; spellNote?: React.ReactNode;
 }) {
   const [tool, setTool] = useState<MapTool>('move');
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
@@ -99,7 +103,9 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
         {tool === 'draw' && <span className="text-[11px] text-muted-foreground">Drag on the map to draw. Players see it live.</span>}
       </div>
 
-      <BattleMap battle={battle} isGM={isGM} viewerId={viewerId}
+      {spellNote && <div className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs text-foreground" aria-live="polite">{spellNote}</div>}
+
+      <BattleMap battle={battle} isGM={isGM} viewerId={viewerId} spells={spells} onAim={onAim} onHop={onHop}
         canMove={t => isGM || (t.kind === 'pc' && t.owner === viewerId)}
         onMove={onMoveToken} tool={tool} drawColor={drawColor} pings={pings} onPing={onPing} onStroke={onDrawStroke}
         effectKind={fxKind} effectRadius={fxRadius} onEffect={onEffect} onEdit={onEdit} />

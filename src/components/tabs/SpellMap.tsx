@@ -2,17 +2,12 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  GRID_W, GRID_H, TOKEN_SIZE, blastSquares, waveSquares, coneSquares, coneTriangle, coneFromAim, conePool,
-  waveRadiusFor, blastRadiusFor, followBlastRadius, followConePool, tokenHit, tokenCenter, pointInToken, chainTargetCount, chainHops, chainEligible, CHAIN_RANGE, clamp,
-  type Point, type Token, type Square,
+  GRID_W, GRID_H, TOKEN_SIZE, coneTriangle, tokenCenter, pointInToken, chainEligible, CHAIN_RANGE, clamp, spellArea, ELEMENT_COLORS, HEAL_COLOR,
+  type Point, type Token, type Square, type SpellShape,
 } from '../../utils/spellGeometry';
 
 const CELL = 28;
 
-const ELEMENT_COLORS: Record<string, string> = {
-  Fire: '#ef4444', Lightning: '#facc15', Frost: '#38bdf8', Poison: '#22c55e', Arcane: '#a78bfa',
-};
-const HEAL_COLOR = '#34d399';
 
 interface Props {
   boltName: string;
@@ -50,58 +45,13 @@ export default function SpellMap({ boltName, element, isHealing, blastMana, wave
   const [open, setOpen] = useState(false);
 
   const color = isHealing ? HEAL_COLOR : ELEMENT_COLORS[element] ?? '#a78bfa';
-  const blastRadius = blastRadiusFor(blastMana);
-  const pool = conePool(waveConeMana);
-  const waveRadius = waveRadiusFor(waveConeMana);
-  const chainCount = chainTargetCount(chainMana);
-
-  const casterC = tokenCenter(caster);
-  const cone = waveConeMana > 0 ? coneFromAim(caster, aim, pool) : null;
-
-  // ── The true shapes, and the grid squares each one touches ──
-  const squaresByKey: Record<string, Set<Square>> = {};
-  if (blastMana > 0) squaresByKey.blast = blastSquares(aim, blastRadius);
-  if (cone) {
-    squaresByKey.sweep = cone.mode === 'wave'
-      ? waveSquares(caster, waveRadius)
-      : coneSquares(caster, cone.angle, cone.length, cone.width);
-  }
-  const areas = Object.values(squaresByKey);
-
-  // ── Who is hit ──
-  const primary = tokens.find(t => t.kind !== 'caster' && pointInToken(aim, t));
-  const chainTargets = primary && primary.kind === 'enemy' && chainCount > 0
-    ? chainHops(primary, tokens.filter(t => t.kind === 'enemy'), chainCount, CHAIN_RANGE, hopOverrides)
-    : [];
-  // Advanced molding: the follow-up shape fires from the main target, then from the first chained hits.
-  // A follow-up Cone points away from where the spell came from: from the caster into the main target,
-  // and from the previous hit into each chained hit.
-  const followChain = primary ? [primary, ...chainTargets] : [];
-  const followBlastR = followBlastRadius(followSize);
-  const followHalf = followConePool(followSize) / 2;
-  const followShapes = (followShape ? followChain.slice(0, followCount) : []).map(src => {
-    const idx = followChain.indexOf(src);
-    const from = idx === 0 ? casterC : tokenCenter(followChain[idx - 1]);
-    const c = tokenCenter(src);
-    const angle = Math.atan2(c.y - from.y, c.x - from.x);
-    return { src, angle };
-  });
-  const followSquares = new Set<Square>();
-  for (const { src, angle } of followShapes) {
-    const squares = followShape === 'blast'
-      ? blastSquares(tokenCenter(src), followBlastR)
-      : coneSquares(src, angle, followHalf, followHalf);
-    squares.forEach(s => followSquares.add(s));
-  }
-  const hitIds = new Set<string>();
-  if (primary) hitIds.add(primary.id);
-  for (const t of chainTargets) hitIds.add(t.id);
-  for (const t of tokens) if (areas.some(a => tokenHit(t, a))) hitIds.add(t.id);
-  const followHitIds = new Set(tokens.filter(t => followSquares.size > 0 && tokenHit(t, followSquares)).map(t => t.id));
-  followHitIds.forEach(id => hitIds.add(id));
+  const shape: SpellShape = { boltName, element, isHealing, blastMana, waveConeMana, chainMana, followShape, followCount, followSize };
+  const {
+    blastRadius, pool, waveRadius, chainCount, casterC, cone, squaresByKey, areas, primary, chainTargets,
+    followBlastR, followHalf, followShapes, followSquares, hitIds, followHitIds, casterInArea,
+  } = spellArea(shape, caster, aim, tokens, hopOverrides);
   const followEnemies = tokens.filter(t => t.kind === 'enemy' && followHitIds.has(t.id)).length;
   const followAllies = tokens.filter(t => t.kind === 'ally' && followHitIds.has(t.id)).length;
-  const casterInArea = areas.some(a => tokenHit(caster, a)) || (followSquares.size > 0 && tokenHit(caster, followSquares));
   const enemiesHit = tokens.filter(t => t.kind === 'enemy' && hitIds.has(t.id)).length;
   const alliesHit = tokens.filter(t => t.kind === 'ally' && hitIds.has(t.id)).length;
 

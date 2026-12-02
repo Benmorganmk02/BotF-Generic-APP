@@ -5,6 +5,9 @@ import MapMenu from './MapMenu';
 import type { MapMenuTarget } from './MapMenu';
 import { TOKEN_SIZE, WALK_SPEED, MAX_POINTS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, movementLeft, playerRole, tokenColor, tokenName, strokeNear, effectAt, removeStroke } from '../../utils/battle';
 import type { MapPing } from '../../lib/api/social';
+import { SpellUnder, SpellOver, SPELL_KEYFRAMES } from './SpellOverlay';
+import type { SpellDraw } from './SpellOverlay';
+import type { Point } from '../../utils/spellGeometry';
 
 /** What a click or drag on the map does: move tokens, draw or put down a magic effect (GM), or ping a spot for everyone. */
 export type MapTool = 'move' | 'draw' | 'erase' | 'ping' | 'effect';
@@ -21,7 +24,7 @@ const strokePath = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : '
 
 /** The battle grid: 1 metre squares, characters as 2x2 tokens. The GM can drag every token, a player only their own.
  * With the Draw tool the GM draws on the map; with the Ping tool anyone drops a marker everyone sees for a moment. */
-export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, tool = 'move', drawColor = '#ffffff', pings = [], onPing, onStroke, effectKind = 'fire', effectRadius = 2, onEffect, onEdit }: {
+export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, tool = 'move', drawColor = '#ffffff', pings = [], onPing, onStroke, effectKind = 'fire', effectRadius = 2, onEffect, onEdit, spells = [], onAim, onHop }: {
   battle: BattleState; isGM: boolean; viewerId: string; canMove: (t: BattleToken) => boolean;
   /** Reports a new square; returns where the token really ended up (a player can be held to their movement). */
   onMove: (id: string, x: number, y: number) => { x: number; y: number } | void;
@@ -33,12 +36,19 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
   effectKind?: EffectKind; effectRadius?: number; onEffect?: (e: MapEffect) => void;
   /** The GM changes the map itself (erase a line, the right-click menu); gets the newest map to change. */
   onEdit?: (fn: (b: BattleState) => BattleState) => void;
+  /** Spells on the map: the one being aimed on this device (its crosshair can be dragged whatever the tool) and ones just cast. */
+  spells?: SpellDraw[];
+  /** The aimed spell's crosshair was dragged here. */
+  onAim?: (p: Point) => void;
+  /** A Chain jump marker was dropped here (null: dropped on nothing, so back to automatic). */
+  onHop?: (index: number, p: Point | null) => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   const [live, setLive] = useState<Drawing | null>(null);
   const [fxDrag, setFxDrag] = useState<{ id: string; x: number; y: number; radius: number } | null>(null);
   const [menu, setMenu] = useState<MapMenuTarget | null>(null);
+  const [hopDrag, setHopDrag] = useState<{ index: number; p: Point } | null>(null);
   const latest = useRef(battle);
   latest.current = battle;
   const { cols, rows } = battle;
@@ -72,6 +82,32 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       setDrag(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  // The aimed spell: drag its crosshair, or a Chain jump marker onto another enemy (only on this device until it is cast)
+  const aimDown = (e: React.PointerEvent) => {
+    if (!onAim) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const at = (ev: { clientX: number; clientY: number }) => { const [x, y] = inside(toGrid(ev.clientX, ev.clientY)); return { x: Math.round(x * 2) / 2, y: Math.round(y * 2) / 2 }; };
+    const move = (ev: PointerEvent) => onAim(at(ev));
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const hopDown = (e: React.PointerEvent, index: number) => {
+    if (!onHop) return;
+    e.stopPropagation();
+    e.preventDefault();
+    let last: Point | null = null;
+    const move = (ev: PointerEvent) => { last = toGrid(ev.clientX, ev.clientY); setHopDrag({ index, p: last }); };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      setHopDrag(null);
+      if (last) onHop(index, last);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -202,6 +238,7 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
     <>
     <svg ref={svgRef} viewBox={`0 0 ${cols} ${rows}`} className="w-full h-auto block select-none touch-none rounded-lg border border-border" role="img" aria-label="Battle map"
       style={{ cursor: tool === 'move' ? undefined : 'crosshair' }} onPointerDown={onMapDown} onContextMenu={onContextMenu}>
+      <style>{SPELL_KEYFRAMES}</style>
       <rect x={0} y={0} width={cols} height={rows} fill="#0b0a14" />
       {Array.from({ length: cols + 1 }, (_, i) => <line key={`v${i}`} x1={i} y1={0} x2={i} y2={rows} stroke="#ffffff" strokeOpacity={i % 5 === 0 ? 0.14 : 0.07} strokeWidth={0.03} />)}
       {Array.from({ length: rows + 1 }, (_, i) => <line key={`h${i}`} x1={0} y1={i} x2={cols} y2={i} stroke="#ffffff" strokeOpacity={i % 5 === 0 ? 0.14 : 0.07} strokeWidth={0.03} />)}
@@ -209,6 +246,7 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
         const at = fxDrag?.id === fx.id ? { ...fx, x: fxDrag.x, y: fxDrag.y, radius: fxDrag.radius } : fx;
         return <EffectView key={fx.id} fx={at} interactive={tool === 'effect' && isGM} />;
       })}
+      {spells.map(d => <SpellUnder key={d.key} d={d} />)}
       {strokes.map(d => (
         <path key={d.id} data-drawing={d.id} d={strokePath(d.points)} fill="none" stroke={d.color} strokeWidth={0.22} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.9} style={{ pointerEvents: 'none' }} />
       ))}
@@ -242,6 +280,7 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
           </g>
         );
       })}
+      {spells.map(d => <SpellOver key={d.key} d={d} tokens={battle.tokens} hopDrag={d.cast ? null : hopDrag} onAimDown={d.cast ? undefined : aimDown} onHopDown={d.cast ? undefined : hopDown} />)}
       {pings.map(p => {
         const c = pingColor(p);
         return (

@@ -15,6 +15,8 @@ import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS, ATTRIBUTE_INFO, SKILL_LABELS 
 import type { AttributeKey } from '../../types/character';
 import type { AbilityEntry, InjuryLevel, InjuryLocation } from '../../types/character';
 import { SpellBuilder } from '../tabs/MagicTab';
+import type { SpellMapLink } from '../tabs/MagicTab';
+import { useBattleSpell } from '../../context/BattleSpellContext';
 import BerzerkPanel from '../sheet/BerzerkPanel';
 import BoxTracker from '../sheet/BoxTracker';
 import RollButton from '../dice/RollButton';
@@ -43,6 +45,30 @@ export function NpcMagic() {
   const firstTurnKey = useRef(turnKey);
   useEffect(() => { if (turnKey !== firstTurnKey.current) setRiver(0); }, [turnKey, setRiver]);
   const [casting, setCasting] = useState(false);
+
+  // On the campaign page, a character with a token on the open battle map aims its spells on that map
+  const battle = useBattleSpell();
+  const myId = c.cloudId ?? c.id;
+  const onMap = !!battle?.onMap(myId);
+  const [practice, setPractice] = usePersistedState(`botv_spell_practice:${myId}`, false, YEAR_MS);
+  const hits = battle?.aimingId === myId ? battle.hits : null;
+  const list = (names: string[]) => (names.length ? names.join(', ') : 'none');
+  const mapLink: SpellMapLink | undefined = battle && onMap && !practice ? {
+    onShape: shape => battle.setAiming(myId, shape),
+    onCast: (shape, info) => battle.cast(myId, shape, info),
+    note: (
+      <>
+        <p className="text-foreground font-medium">Aim on the battle map above</p>
+        <p>Pick a bolt and its shapes here, then drag the crosshair on the map (and Chain's numbered markers). Cast here when it is where you want it: everyone in the campaign sees it go off.</p>
+        {hits && (
+          <p className="text-foreground">
+            Hits now: {list(hits.enemies)}{hits.allies.length > 0 ? ` · allies caught: ${list(hits.allies)}` : ''}{hits.casterInArea ? ' · you are inside the area' : ''}
+          </p>
+        )}
+        <button className="underline underline-offset-2" onClick={() => setPractice(true)}>Use the practice map instead</button>
+      </>
+    ),
+  } : undefined;
 
   const dice = getMagicRollDice(c);
   const spells = abilityEntries(c.abilities).filter(isMagic);
@@ -80,7 +106,11 @@ export function NpcMagic() {
           onSpendMana={cost => setCharacter(p => ({ ...p, mana: { ...p.mana, current: Math.max(0, p.mana.current - cost) } }))}
           riverMana={river}
           onRiverChange={setRiver}
+          mapLink={mapLink}
         />
+      )}
+      {casting && battle && onMap && practice && (
+        <button className="text-[11px] text-muted-foreground underline underline-offset-2" onClick={() => setPractice(false)}>Aim on the battle map instead of the practice map</button>
       )}
     </div>
   );

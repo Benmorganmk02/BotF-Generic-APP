@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { usePersistedState } from '../../utils/usePersistedState';
 import { chainTargetCount, clamp, blastRadiusFor, MAX_FOLLOW_SIZE, followBlastRadius, followConePool } from '../../utils/spellGeometry';
+import type { SpellShape } from '../../utils/spellGeometry';
 import { useChar } from '../../context/CharacterContext';
 import { AbilityEntry, MagicSource } from '../../types/character';
 import { getAvailAbilityPts, getManaMax, getMagicRollDice, getFabricatedVocation } from '../../utils/mechanics';
@@ -140,9 +141,20 @@ function PowerOptionCard() {
 }
 
 // ── Spell Builder ─────────────────────────────────────────────────────────────
-export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, onRiverChange }: {
+/** On the campaign page, a character on the open battle map aims its spells there instead of on the practice map. */
+export interface SpellMapLink {
+  /** The spell as built so far (null when no bolt is picked). */
+  onShape: (shape: SpellShape | null) => void;
+  /** The spell was cast (mana already spent). */
+  onCast: (shape: SpellShape, info: { label: string; amount: number; mana: string }) => void;
+  /** Shown where the practice map would be. */
+  note: React.ReactNode;
+}
+
+export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, onRiverChange, mapLink }: {
   takenIds: Set<string>; currentMana: number; onSpendMana: (cost: number) => void;
   riverMana: number; onRiverChange: (n: number) => void;
+  mapLink?: SpellMapLink;
 }) {
   const school = MAGIC_SCHOOLS.find(s => s.id === 'elements_arcane')!;
   const bolts = school.abilities.filter(a => a.isBolt);
@@ -244,6 +256,20 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
   }
   const totalMana = baseMana + empowerMana + modMana;
   const totalDmg = baseDmg + empowerDmg;
+
+  // The spell's shape, for whichever map shows it
+  const shape: SpellShape | null = selectedBolt ? {
+    boltName: selectedBolt.name, element: selectedBolt.element ?? '', isHealing,
+    blastMana: activeModifiers['blast'] ?? 0, waveConeMana: waveConeCount, chainMana: activeModifiers['chain'] ?? 0,
+    followShape: followActive ? followShape : null, followCount, followSize: followSteps,
+  } : null;
+  const shapeKey = JSON.stringify(shape);
+  const onShapeRef = useRef(mapLink?.onShape);
+  onShapeRef.current = mapLink?.onShape;
+  const linked = !!mapLink;
+  useEffect(() => { if (linked) onShapeRef.current?.(shape); }, [shapeKey, linked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // stop aiming on the map when the builder closes or the map link goes away
+  useEffect(() => { if (!linked) return; return () => onShapeRef.current?.(null); }, [linked]);
 
   if (unlockedBolts.length === 0) {
     return (
@@ -442,7 +468,9 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                   onClick={() => {
                     onSpendMana(poolCost);
                     const spellName = selectedBolt.name + (modSummaries.length > 0 ? ` + ${modSummaries.map(m => m.label).join(' + ')}` : '');
-                    toast.success(`Cast ${spellName}`, { description: `${totalMana} mana: ${freeMana} from your magic roll, ${poolCost} from your pool` });
+                    const manaText = `${totalMana} mana: ${freeMana} from your magic roll, ${poolCost} from your pool`;
+                    if (mapLink && shape) mapLink.onCast(shape, { label: spellName, amount: totalDmg, mana: manaText });
+                    else toast.success(`Cast ${spellName}`, { description: manaText });
                     onRiverChange(0);
                     setSelectedBoltId(null);
                     setActiveModifiers({});
@@ -463,8 +491,11 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
         </>
       )}
 
+      {/* On the campaign battle map the spell is aimed there instead */}
+      {mapLink && <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5 text-xs text-muted-foreground space-y-1">{mapLink.note}</div>}
+
       {/* Spell map: stays mounted between casts so placed tokens are kept */}
-      <SpellMap
+      {!mapLink && <SpellMap
         boltName={selectedBolt?.name ?? 'Spell'}
         element={selectedBolt?.element ?? ''}
         isHealing={isHealing}
@@ -474,7 +505,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
         followShape={selectedBolt && followActive ? followShape : null}
         followCount={selectedBolt ? followCount : 0}
         followSize={selectedBolt ? followSteps : 0}
-      />
+      />}
     </div>
   );
 }

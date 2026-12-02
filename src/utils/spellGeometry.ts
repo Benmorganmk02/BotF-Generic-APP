@@ -6,7 +6,17 @@ export const GRID_W = 24;
 export const GRID_H = 16;
 export const TOKEN_SIZE = 2;
 
+/** The colour each element's spells are drawn in on the maps. */
+export const ELEMENT_COLORS: Record<string, string> = {
+  Fire: '#ef4444', Lightning: '#facc15', Frost: '#38bdf8', Poison: '#22c55e', Arcane: '#a78bfa',
+};
+export const HEAL_COLOR = '#34d399';
+export const spellColor = (s: Pick<SpellShape, 'element' | 'isHealing'>) => (s.isHealing ? HEAL_COLOR : ELEMENT_COLORS[s.element] ?? '#a78bfa');
+
 export interface Point { x: number; y: number }
+/** The map's size in metres. The spell map is GRID_W x GRID_H; the campaign battle map can be bigger. */
+export interface Grid { w: number; h: number }
+const DEFAULT_GRID: Grid = { w: GRID_W, h: GRID_H };
 export interface Token { id: string; kind: 'caster' | 'enemy' | 'ally'; x: number; y: number }
 export type Square = `${number},${number}`;
 
@@ -20,9 +30,12 @@ export const tokenSquares = (t: Pick<Token, 'x' | 'y'>): Square[] => {
   return out;
 };
 
-const allSquares = (): Array<{ x: number; y: number }> => {
+/** Every square of the map inside a box (only squares near a shape need to be measured). */
+const squaresIn = (grid: Grid, box: { x0: number; y0: number; x1: number; y1: number }): Array<{ x: number; y: number }> => {
   const out: Array<{ x: number; y: number }> = [];
-  for (let x = 0; x < GRID_W; x++) for (let y = 0; y < GRID_H; y++) out.push({ x, y });
+  const x0 = Math.max(0, Math.floor(box.x0)), x1 = Math.min(grid.w, Math.ceil(box.x1));
+  const y0 = Math.max(0, Math.floor(box.y0)), y1 = Math.min(grid.h, Math.ceil(box.y1));
+  for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) out.push({ x, y });
   return out;
 };
 
@@ -39,10 +52,10 @@ const SAMPLES = 12;
 
 /** Squares an area covers by at least MIN_COVER of their own area (measured by sampling a
  * SAMPLES x SAMPLES grid inside each square). `exclude` squares are never included. */
-function coverageSquares(inside: (p: Point) => boolean, exclude?: Set<Square>): Set<Square> {
+function coverageSquares(inside: (p: Point) => boolean, grid: Grid, box: { x0: number; y0: number; x1: number; y1: number }, exclude?: Set<Square>): Set<Square> {
   const out = new Set<Square>();
   const needed = MIN_COVER * SAMPLES * SAMPLES - 1e-9;
-  for (const { x, y } of allSquares()) {
+  for (const { x, y } of squaresIn(grid, box)) {
     const s = sq(x, y);
     if (exclude?.has(s)) continue;
     let n = 0;
@@ -55,14 +68,17 @@ function coverageSquares(inside: (p: Point) => boolean, exclude?: Set<Square>): 
 }
 
 /** Blast: the squares at least a third covered by a circle of `radius` meters around the aim point. */
-export function blastSquares(aim: Point, radius: number): Set<Square> {
-  return coverageSquares(p => Math.hypot(p.x - aim.x, p.y - aim.y) <= radius);
+export function blastSquares(aim: Point, radius: number, grid: Grid = DEFAULT_GRID): Set<Square> {
+  return coverageSquares(p => Math.hypot(p.x - aim.x, p.y - aim.y) <= radius, grid,
+    { x0: aim.x - radius - 1, y0: aim.y - radius - 1, x1: aim.x + radius + 1, y1: aim.y + radius + 1 });
 }
 
 /** Wave: the ring around the caster's footprint out to `radius` meters (the footprint itself excluded). */
-export function waveSquares(caster: Pick<Token, 'x' | 'y'>, radius: number): Set<Square> {
+export function waveSquares(caster: Pick<Token, 'x' | 'y'>, radius: number, grid: Grid = DEFAULT_GRID): Set<Square> {
   const rect = tokenRect(caster);
-  return coverageSquares(p => distToRect(p, rect) <= radius, new Set(tokenSquares(caster)));
+  return coverageSquares(p => distToRect(p, rect) <= radius, grid,
+    { x0: rect.x - radius - 1, y0: rect.y - radius - 1, x1: rect.x + rect.w + radius + 1, y1: rect.y + rect.h + radius + 1 },
+    new Set(tokenSquares(caster)));
 }
 
 /** Where a ray from the footprint's centre leaves the footprint. */
@@ -133,7 +149,7 @@ const CONE_SAMPLES = 24;
 /** Cone: a square is hit when the wedge covers at least MIN_COVER of it. On top of that the cone always
  * hits at least one square in every meter of its length: if no square in a 1 m slice reaches the
  * MIN_COVER mark, the square the wedge fills the most within that slice is hit instead. */
-export function coneSquares(caster: Pick<Token, 'x' | 'y'>, angle: number, length: number, widthAtEnd: number): Set<Square> {
+export function coneSquares(caster: Pick<Token, 'x' | 'y'>, angle: number, length: number, widthAtEnd: number, grid: Grid = DEFAULT_GRID): Set<Square> {
   const tri = coneTriangle(caster, angle, length, widthAtEnd);
   const apex = tri[0];
   const dx = Math.cos(angle), dy = Math.sin(angle);
@@ -146,8 +162,8 @@ export function coneSquares(caster: Pick<Token, 'x' | 'y'>, angle: number, lengt
 
   // For each square near the wedge: how many samples fall in the wedge, and in which 1 m slice.
   const cells: Array<{ s: Square; total: number; perSlice: number[] }> = [];
-  for (let x = Math.max(0, minX); x < Math.min(GRID_W, maxX); x++) {
-    for (let y = Math.max(0, minY); y < Math.min(GRID_H, maxY); y++) {
+  for (let x = Math.max(0, minX); x < Math.min(grid.w, maxX); x++) {
+    for (let y = Math.max(0, minY); y < Math.min(grid.h, maxY); y++) {
       const s = sq(x, y);
       if (own.has(s)) continue;
       const perSlice = new Array<number>(slices).fill(0);
@@ -175,7 +191,7 @@ export function coneSquares(caster: Pick<Token, 'x' | 'y'>, angle: number, lengt
     const mid = Math.min(k + 0.5, length);
     const ax = Math.floor(apex.x + dx * mid), ay = Math.floor(apex.y + dy * mid);
     const s = sq(ax, ay);
-    if (ax >= 0 && ax < GRID_W && ay >= 0 && ay < GRID_H && !own.has(s)) out.add(s);
+    if (ax >= 0 && ax < grid.w && ay >= 0 && ay < grid.h && !own.has(s)) out.add(s);
   }
   return out;
 }
@@ -239,3 +255,77 @@ export function chainHops(primary: Token, enemies: Token[], count: number, range
 }
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+/** The shape a spell has been built into on the Spell Builder: what the spell map (or the campaign battle map) draws. */
+export interface SpellShape {
+  boltName: string;
+  element: string;
+  isHealing: boolean;
+  /** Mana spent on each shape modifier (0 = not active). */
+  blastMana: number;
+  waveConeMana: number;
+  chainMana: number;
+  /** Advanced molding: a Blast or Cone that follows the Chain, how many chained hits it fires from, and its size steps. */
+  followShape: 'blast' | 'cone' | null;
+  followCount: number;
+  followSize: number;
+}
+
+/** Everything a spell covers, worked out from where the caster stands and where the marker is aimed. Used by the
+ * Magic tab's spell map and by the campaign battle map, so both show the same thing. */
+export function spellArea(shape: SpellShape, caster: Token, aim: Point, tokens: Token[], hopOverrides: Array<string | undefined> = [], grid: Grid = DEFAULT_GRID) {
+  const { blastMana, waveConeMana, chainMana, followShape, followCount, followSize } = shape;
+  const blastRadius = blastRadiusFor(blastMana);
+  const pool = conePool(waveConeMana);
+  const waveRadius = waveRadiusFor(waveConeMana);
+  const chainCount = chainTargetCount(chainMana);
+  const casterC = tokenCenter(caster);
+  const cone = waveConeMana > 0 ? coneFromAim(caster, aim, pool) : null;
+
+  // the true shapes, and the grid squares each one touches
+  const squaresByKey: Record<string, Set<Square>> = {};
+  if (blastMana > 0) squaresByKey.blast = blastSquares(aim, blastRadius, grid);
+  if (cone) {
+    squaresByKey.sweep = cone.mode === 'wave'
+      ? waveSquares(caster, waveRadius, grid)
+      : coneSquares(caster, cone.angle, cone.length, cone.width, grid);
+  }
+  const areas = Object.values(squaresByKey);
+
+  // who is hit
+  const primary = tokens.find(t => t.kind !== 'caster' && pointInToken(aim, t));
+  const chainTargets = primary && primary.kind === 'enemy' && chainCount > 0
+    ? chainHops(primary, tokens.filter(t => t.kind === 'enemy'), chainCount, CHAIN_RANGE, hopOverrides)
+    : [];
+  // Advanced molding: the follow-up shape fires from the main target, then from the first chained hits. A follow-up
+  // Cone points away from where the spell came from: from the caster into the main target, and from the previous hit
+  // into each chained hit.
+  const followChain = primary ? [primary, ...chainTargets] : [];
+  const followBlastR = followBlastRadius(followSize);
+  const followHalf = followConePool(followSize) / 2;
+  const followShapes = (followShape ? followChain.slice(0, followCount) : []).map((src, idx) => {
+    const from = idx === 0 ? casterC : tokenCenter(followChain[idx - 1]);
+    const c = tokenCenter(src);
+    return { src, angle: Math.atan2(c.y - from.y, c.x - from.x) };
+  });
+  const followSquares = new Set<Square>();
+  for (const { src, angle } of followShapes) {
+    const squares = followShape === 'blast'
+      ? blastSquares(tokenCenter(src), followBlastR, grid)
+      : coneSquares(src, angle, followHalf, followHalf, grid);
+    squares.forEach(s => followSquares.add(s));
+  }
+  const hitIds = new Set<string>();
+  if (primary) hitIds.add(primary.id);
+  for (const t of chainTargets) hitIds.add(t.id);
+  for (const t of tokens) if (areas.some(a => tokenHit(t, a))) hitIds.add(t.id);
+  const followHitIds = new Set(tokens.filter(t => followSquares.size > 0 && tokenHit(t, followSquares)).map(t => t.id));
+  followHitIds.forEach(id => hitIds.add(id));
+  const casterInArea = areas.some(a => tokenHit(caster, a)) || (followSquares.size > 0 && tokenHit(caster, followSquares));
+
+  return {
+    blastRadius, pool, waveRadius, chainCount, casterC, cone, squaresByKey, areas, primary, chainTargets,
+    followBlastR, followHalf, followShapes, followSquares, hitIds, followHitIds, casterInArea,
+  };
+}
+export type SpellArea = ReturnType<typeof spellArea>;

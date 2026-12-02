@@ -4,6 +4,8 @@ import { asVisibility } from '../../utils/visibility';
 import { nextCopyNames, freshCopyData } from '../../utils/duplicateCharacter';
 import { parseBattle } from '../../utils/battle';
 import type { BattleState } from '../../utils/battle';
+import { parseSpellCast } from '../../utils/battleSpell';
+import type { SpellCast } from '../../utils/battleSpell';
 import type { CharacterVisibility } from '../../utils/visibility';
 
 const TYPE_TO_DB: Record<string, 'Normal' | 'GM/NPC'> = {
@@ -551,7 +553,7 @@ export function subscribeToCampaign(campaignId: string, onChange: () => void): (
 export interface MapPing { id: string; x: number; y: number; senderId: string; name: string; gm: boolean }
 
 /** Pings travel over a Realtime broadcast channel (nothing is saved). `send` shows nothing locally; the caller shows its own. */
-export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void): { send: (p: MapPing) => void; close: () => void } {
+export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; close: () => void } {
   const channel: RealtimeChannel = supabase
     .channel(`campaign-ping:${campaignId}`)
     .on('broadcast', { event: 'ping' }, (msg: { payload?: Partial<MapPing> }) => {
@@ -559,8 +561,17 @@ export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void
       if (!p || typeof p.id !== 'string' || typeof p.x !== 'number' || typeof p.y !== 'number') return;
       onPing({ id: p.id, x: p.x, y: p.y, senderId: String(p.senderId ?? ''), name: String(p.name ?? '').slice(0, 30), gm: !!p.gm });
     })
+    // A spell cast on the map, shown to everyone for a few seconds (nothing is saved)
+    .on('broadcast', { event: 'spell' }, (msg: { payload?: unknown }) => {
+      const s = parseSpellCast(msg?.payload);
+      if (s) onSpell?.(s);
+    })
     .subscribe();
-  return { send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); }, close: () => { supabase.removeChannel(channel); } };
+  return {
+    send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); },
+    sendSpell: s => { void channel.send({ type: 'broadcast', event: 'spell', payload: s }); },
+    close: () => { supabase.removeChannel(channel); },
+  };
 }
 
 /** A player moves their own token. Done through a database function (players cannot write the campaign row), which
