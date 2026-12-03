@@ -588,6 +588,7 @@ export default function CampaignPage() {
   const hiddenEx = useRef<Set<string>>(new Set());
   const appliedHere = useRef<Set<string>>(new Set());
   const sheets = useRef<Map<string, CombatSheet>>(new Map());
+  const actionUsed = useRef<Set<string>>(new Set());
   const [targeting, setTargeting] = useState<CombatTargeting | null>(null);
   const registerSheet = useCallback((charId: string, sheet: CombatSheet) => {
     sheets.current.set(charId, sheet);
@@ -840,6 +841,8 @@ export default function CampaignPage() {
     const me = b?.tokens.find(t => t.id === casterId);
     const area = b && me && aimingRef.current?.casterId === casterId ? battleSpellArea(b, casterId, shape, aim, hops) : null;
     if (!b || !me || !area) { toast.success(`Cast ${info.label}`, { description: info.mana }); return; }
+    // casting a spell on the map uses the caster's action, like an attack (when its turn tracker is in combat)
+    if (b.combat !== false) sheets.current.get(casterId)?.spendAction?.();
     const s: SpellCast = {
       id: Math.random().toString(36).slice(2, 10), senderId: user?.id ?? '', casterId, from: { x: me.x, y: me.y }, aim, hops,
       shape, hitIds: [...area.hitIds], amount: info.amount, label: info.label,
@@ -880,6 +883,11 @@ export default function CampaignPage() {
   /** Takes in a new or changed attack (from here or from someone else), and sends it on when this screen changed it. */
   const upsertExchange = (incoming: CombatExchange, send: boolean) => {
     let next = mergeExchange(exRef.current.find(e => e.id === incoming.id), incoming);
+    // a defense roll that was also the defender's attack uses its action, on the screen that runs it
+    if (next.mutual && !next.counter && next.defense && runsTarget(next) && !actionUsed.current.has(next.id)) {
+      actionUsed.current.add(next.id);
+      sheets.current.get(next.targetId)?.spendAction?.();
+    }
     if (next.stage === 'done' && next.dmg && !next.applied && runsTarget(next) && !appliedHere.current.has(next.id)) {
       appliedHere.current.add(next.id);
       const sheet = sheets.current.get(next.targetId);
@@ -895,7 +903,13 @@ export default function CampaignPage() {
     return next;
   };
   const startAttack = (ex: CombatExchange) => {
-    const sent = upsertExchange({ ...ex, senderId: meId }, true);
+    // one melee roll each: an attack on someone this character already fought this round (its defense roll was its
+    // attack on them) is not made
+    if (ex.kind === 'melee' && foughtWith(ex.attackerId).includes(ex.targetId)) {
+      toast.error(`${charName(ex.attackerId)} already fought ${charName(ex.targetId)} this round`, { description: 'Its defense roll was its attack on them (one melee roll each).' });
+      return;
+    }
+    const sent = upsertExchange({ ...ex, senderId: meId, rk: roundKey() || undefined }, true);
     if (runsTarget(sent)) toast.warning(`${charName(sent.attackerId)} attacks ${charName(sent.targetId)}`, { description: 'Roll a defense under the map.', duration: 8000 });
   };
   onRemoteCombat.current = (x: CombatExchange) => {
@@ -920,18 +934,25 @@ export default function CampaignPage() {
   // One melee roll each: in the turn order, a defender that declared a melee attack on its attacker makes its defense
   // roll its attack too. If it rolls more, its extra successes hit the attacker (a counter, through the attacker's armor).
   const roundKey = () => { const b = battleRef.current; return b?.turns && b.combat !== false ? `${b.startedAt ?? ''}:${b.turns.round}` : ''; };
+  /** Who this character already fought this round with its defense roll (its melee attack on them is used up). */
+  const foughtWith = (id: string): string[] => {
+    const k = roundKey();
+    return k ? exRef.current.filter(e => e.mutual === k && !e.counter && e.targetId === id).map(e => e.attackerId) : [];
+  };
   const settleDefense = (ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, melee: boolean) => {
     let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location));
     const d = battleRef.current?.turns?.decl?.[ex.targetId];
     const key = roundKey();
-    if (melee && key && ex.kind === 'melee' && !ex.counter && defense.by !== 'none' && d?.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(ex.attackerId)) {
+    // a defender that already made its melee attack on this attacker this round has used its roll: it just defends
+    const alreadyAttacked = exRef.current.some(e => e.rk === key && e.kind === 'melee' && !e.counter && e.attackerId === ex.targetId && e.targetId === ex.attackerId);
+    if (melee && key && !alreadyAttacked && ex.kind === 'melee' && !ex.counter && defense.by !== 'none' && d?.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(ex.attackerId)) {
       done = { ...done, mutual: key };
       const opt = (() => { const c = sheetOf(ex.targetId); return c ? attackOptions(c).find(o => o.key === d.attack) : undefined; })();
       if (opt && defense.successes > ex.attack.successes) {
         const counter = resolveDefense({
           id: newExchangeId(), at: Date.now(), senderId: meId, attackerId: ex.targetId, targetId: ex.attackerId, kind: 'melee', gap: ex.gap,
           attack: { name: `${opt.name} (its defense roll)`, dice: defense.dice, rolls: defense.rolls, successes: defense.successes, threshold: defense.threshold },
-          damage: opt.damage, location: DEFAULT_LOCATION, stage: 'defend', counter: true, mutual: key,
+          damage: opt.damage, location: DEFAULT_LOCATION, stage: 'defend', counter: true, mutual: key, rk: key,
         }, { ...ex.attack, by: 'roll' }, armorAt(sheetOf(ex.attackerId), DEFAULT_LOCATION));
         upsertExchange(done, true);
         upsertExchange(counter, true);
@@ -1208,7 +1229,7 @@ export default function CampaignPage() {
   const combatLink: BattleCombatLink = {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
     meleeAttackers: id => meleeAttackersOf(battle, id),
-    foughtThisRound: id => { const k = roundKey(); return k ? exchanges.filter(e => e.mutual === k && !e.counter && e.targetId === id).map(e => e.attackerId) : []; },
+    foughtThisRound: foughtWith,
     declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
     actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
   };

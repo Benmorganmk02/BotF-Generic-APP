@@ -10,6 +10,8 @@ export interface CombatSheet {
   getChar: () => Character | null;
   /** Takes the hit on the sheet (health, armor, injuries); returns what changed, in words. */
   takeHit: (ex: CombatExchange) => string;
+  /** Uses the character's action for the turn (its defense roll was also its attack). */
+  spendAction?: () => boolean;
 }
 
 /** What a character is aiming an attack at on this screen: shown on the map as its reach and the targets in it. */

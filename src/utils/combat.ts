@@ -277,6 +277,8 @@ export interface CombatExchange {
   mutual?: string;
   /** This exchange is that counter: the defender won the opposed roll and its extra successes hit the attacker. */
   counter?: boolean;
+  /** The turn order round it was made in (empty outside a turn order). */
+  rk?: string;
 }
 
 /** The defense is in (with the armor where the attack lands, read from the target's sheet): hit or miss.
@@ -420,6 +422,7 @@ export function parseExchange(raw: unknown): CombatExchange | null {
     stage,
     mutual: typeof r.mutual === 'string' ? r.mutual.slice(0, 80) : undefined,
     counter: r.counter === true ? true : undefined,
+    rk: typeof r.rk === 'string' ? r.rk.slice(0, 80) : undefined,
   };
 }
 

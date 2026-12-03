@@ -74,12 +74,16 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   }
 
   const targets = chosen ? targetsInReach(battle!, myId, chosen.range) : [];
-  const picked = targetIds.map(id => targets.find(t => t.token.id === id)).filter((t): t is NonNullable<typeof t> => !!t);
+  // one melee roll each: anyone it already fought with its defense roll this round can't be attacked again in melee
+  const fought = chosen?.kind === 'melee' ? link.foughtThisRound(myId) : [];
+  const picked = targetIds.filter(id => !fought.includes(id)).map(id => targets.find(t => t.token.id === id)).filter((t): t is NonNullable<typeof t> => !!t);
   const target = picked[0];
   const outOfReach = picked.find(t => !t.inRange);
   // a tap adds a target, or takes it off again: several targets are one attack roll against all of them
   const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : [...targetIds, id] });
-  const penalty = chosen ? multiTargetPenalty(picked.length + attackers.length, chosen.freeTargets ?? 0, noPenalty) : 0;
+  // everyone it counts as fighting: who it attacks now, plus everyone who declared a melee attack on it
+  const engagedNow = new Set([...picked.map(t => t.token.id), ...link.meleeAttackers(myId)]).size;
+  const penalty = chosen ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
   const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
   const noAction = inCombat && actionsLeft <= 0;
   const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : dice <= 0 ? 'No dice to roll'
@@ -140,7 +144,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
           {targets.length === 0 ? <p className="text-xs text-muted-foreground italic">Nobody else is on the map.</p> : (
             <div className="flex flex-wrap gap-1.5">
               {targets.map(t => (
-                <Button key={t.token.id} size="sm" variant={targetIds.includes(t.token.id) ? 'default' : 'outline'} disabled={!t.inRange && !targetIds.includes(t.token.id)} aria-pressed={targetIds.includes(t.token.id)}
+                <Button key={t.token.id} size="sm" variant={targetIds.includes(t.token.id) && !fought.includes(t.token.id) ? 'default' : 'outline'} disabled={fought.includes(t.token.id) || (!t.inRange && !targetIds.includes(t.token.id))} aria-pressed={targetIds.includes(t.token.id)}
                   className={`h-7 text-xs gap-1 ${t.enemy ? '' : 'border-dashed'}`} onClick={() => pick(t.token.id)}
                   title={t.inRange ? `${t.gap} m away` : `${t.gap} m away: out of reach`}>
                   {link.nameOf(t.token.id)}<span className={t.inRange ? 'opacity-70' : ''}>{t.gap} m</span>{!t.enemy && <span className="opacity-70">(ally)</span>}
@@ -154,9 +158,9 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
           {attackers.length > 0 && (
             <p className="text-[11px] text-amber-400">Attacked in melee by {attackers.map(id => link.nameOf(id)).join(', ')}: they count as targets for the multi-target rule, but your attack only hits who you pick.</p>
           )}
-          {picked.length + attackers.length > 1 && (
+          {engagedNow > 1 && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <span className={penalty ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{multiTargetNote(picked.length + attackers.length, chosen.freeTargets ?? 0, noPenalty)}</span>
+              <span className={penalty ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{multiTargetNote(engagedNow, chosen.freeTargets ?? 0, noPenalty)}</span>
               <label className="flex items-center gap-1 cursor-pointer text-muted-foreground" title="Tick this when a weapon or ability removes the multi-target penalty">
                 <input type="checkbox" className="h-3 w-3 accent-primary" checked={noPenalty} onChange={e => setNoPenalty(e.target.checked)} />A weapon or ability removes the penalty
               </label>

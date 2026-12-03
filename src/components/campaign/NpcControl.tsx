@@ -98,10 +98,13 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
 
   // On the campaign battle map: this card's sheet defends against attacks and takes their damage
   const combat = useBattleCombat();
+  // the card's turn tracker (actions, reactions), reachable from the campaign page while the card is open
+  const tracker = useRef<{ spendAction: (n?: number) => boolean } | null>(null);
   useEffect(() => {
     if (!combat) return;
     return combat.register(npc.id, {
       getChar: () => latest.current,
+      spendAction: () => tracker.current?.spendAction() ?? false,
       takeHit: ex => {
         const cur = latest.current;
         if (!cur) return '';
@@ -211,6 +214,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
     <CharacterProvider character={char} setCharacter={setCharacter}>
     <DiceRollProvider>
     <CombatProvider onTurnStart={onTurnStart}>
+    <TrackerBridge to={tracker} />
     <TurnStarter id={npc.id} signal={roundSignal} actSignal={turnSignal} onAct={() => {
       // its declaration opens the tab it needs: Attack for an attack, Magic for a spell
       const d = combat?.declared(npc.id);
@@ -307,5 +311,12 @@ function TurnStarter({ id, signal, actSignal, onAct }: { id: string; signal?: st
     setActed(actSignal);
     onAct?.();
   }, [actSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+/** Hands the card's turn tracker to the campaign page (so a defense roll that was also an attack can use the action). */
+function TrackerBridge({ to }: { to: React.MutableRefObject<{ spendAction: (n?: number) => boolean } | null> }) {
+  const c = useCombat();
+  to.current = c;
   return null;
 }
