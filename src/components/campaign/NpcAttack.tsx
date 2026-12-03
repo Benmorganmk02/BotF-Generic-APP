@@ -152,6 +152,9 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
               ))}
             </div>
           )}
+          {chosen.kind === 'melee' && link.meleeRoll(myId) && (
+            <p className="text-[11px] text-amber-400">Uses this round's melee roll: {link.meleeRoll(myId)!.successes} successes. One melee roll each: it is not rolled again.</p>
+          )}
           {link.foughtThisRound(myId).length > 0 && (
             <p className="text-[11px] text-muted-foreground">Already fought {link.foughtThisRound(myId).map(id => link.nameOf(id)).join(', ')} this round: the defense roll was the attack (one melee roll each).</p>
           )}

@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { BattleState } from '../utils/battle';
 import type { Character } from '../types/character';
-import type { CombatExchange } from '../utils/combat';
+import type { CombatExchange, RollRecord } from '../utils/combat';
 import type { Declaration } from '../utils/turnOrder';
 
 /** A character card that is open on this screen: the campaign page reads its live sheet (for a defense roll) and hands
@@ -33,6 +33,8 @@ export interface BattleCombatLink {
   declared: (charId: string) => Declaration | undefined;
   /** Who declared a melee attack on this character this round (they count as its targets for the multi-target rule). */
   meleeAttackers: (charId: string) => string[];
+  /** The one melee roll this character has made this round (attack or defense), reused for every melee roll after. */
+  meleeRoll: (charId: string) => RollRecord | undefined;
   /** Who this character already fought this round with its defense roll (its melee attack on them is done). */
   foughtThisRound: (charId: string) => string[];
   /** True while it is this character's turn to act in the turn order. */

@@ -39,7 +39,7 @@ import type { AttackLine } from '../components/campaign/BattleMap';
 import { BattleCombatProvider } from '../context/BattleCombatContext';
 import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
 import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
-import type { CombatExchange, DefenseOption } from '../utils/combat';
+import type { CombatExchange, DefenseOption, RollRecord } from '../utils/combat';
 import type { Advantage } from '../context/DiceRollContext';
 import type { Character } from '../types/character';
 import type { GetCharactersOutputType } from '../lib/api/characters';
@@ -902,7 +902,21 @@ export default function CampaignPage() {
     if (send) pingChannel.current?.sendCombat(next);
     return next;
   };
-  const startAttack = (ex: CombatExchange) => {
+  /** One melee roll each per round: the first melee roll this character made this round (an attack, or a defense), which
+   * every later melee attack or defense of its this round uses instead of rolling again. */
+  const meleeRollOf = (id: string): RollRecord | undefined => {
+    const k = roundKey();
+    if (!k) return undefined;
+    for (const e of exRef.current.filter(x => x.rk === k && x.kind === 'melee').sort((a, b) => a.at - b.at)) {
+      if (e.attackerId === id) return e.attack;
+      if (e.targetId === id && e.defense && e.defense.by !== 'none') return e.defense;
+    }
+    return undefined;
+  };
+  const startAttack = (ex0: CombatExchange) => {
+    // an attacker that already made its melee roll this round uses it again
+    const own = ex0.kind === 'melee' ? meleeRollOf(ex0.attackerId) : undefined;
+    const ex = own ? { ...ex0, attack: { ...ex0.attack, dice: own.dice, rolls: own.rolls, successes: own.successes, threshold: own.threshold } } : ex0;
     // one melee roll each: an attack on someone this character already fought this round (its defense roll was its
     // attack on them) is not made
     if (ex.kind === 'melee' && foughtWith(ex.attackerId).includes(ex.targetId)) {
@@ -910,6 +924,13 @@ export default function CampaignPage() {
       return;
     }
     const sent = upsertExchange({ ...ex, senderId: meId, rk: roundKey() || undefined }, true);
+    // a target that already made its melee roll this round defends with it at once (it does not roll again)
+    const theirs = sent.kind === 'melee' ? meleeRollOf(sent.targetId) : undefined;
+    if (theirs) {
+      settleDefense(sent, { ...theirs, name: `${theirs.name}: this round's melee roll`, by: 'roll' }, true);
+      toast.info(`${charName(sent.targetId)} defends with this round's melee roll`, { description: `${theirs.successes} successes against ${sent.attack.successes} (one melee roll each).` });
+      return;
+    }
     if (runsTarget(sent)) toast.warning(`${charName(sent.attackerId)} attacks ${charName(sent.targetId)}`, { description: 'Roll a defense under the map.', duration: 8000 });
   };
   onRemoteCombat.current = (x: CombatExchange) => {
@@ -963,6 +984,9 @@ export default function CampaignPage() {
     upsertExchange(done, true);
   };
   const defend = (ex: CombatExchange, o: DefenseOption, adv: Advantage) => {
+    // one melee roll each: a melee defender that already rolled this round uses that roll
+    const kept = ex.kind === 'melee' && o.key.startsWith('melee:') ? meleeRollOf(ex.targetId) : undefined;
+    if (kept) { settleDefense(ex, { ...kept, name: `${kept.name}: this round's melee roll`, by: 'roll' }, true); return; }
     const r = rollPool(o.dice, adv, { advDice: o.advDice, guaranteed: o.guaranteed, disLvl: o.disLvl });
     settleDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }, o.key.startsWith('melee:'));
   };
@@ -1230,6 +1254,7 @@ export default function CampaignPage() {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
     meleeAttackers: id => meleeAttackersOf(battle, id),
     foughtThisRound: foughtWith,
+    meleeRoll: meleeRollOf,
     declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
     actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
   };
