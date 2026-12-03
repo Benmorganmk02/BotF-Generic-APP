@@ -3,7 +3,7 @@ import type { BattleState, BattleToken, Drawing, EffectKind, MapEffect } from '.
 import EffectView from './EffectView';
 import MapMenu from './MapMenu';
 import type { MapMenuTarget } from './MapMenu';
-import { TOKEN_SIZE, WALK_SPEED, MAX_POINTS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, movementLeft, playerRole, tokenColor, tokenName, strokeNear, effectAt, removeStroke } from '../../utils/battle';
+import { TOKEN_SIZE, WALK_SPEED, OVERRIDE_RESISTANCE, stepCost, stopAlong, MAX_POINTS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, movementLeft, playerRole, tokenColor, tokenName, strokeNear, effectAt, removeStroke } from '../../utils/battle';
 import type { MapPing } from '../../lib/api/social';
 import { SpellUnder, SpellOver, SPELL_KEYFRAMES } from './SpellOverlay';
 import type { SpellDraw } from './SpellOverlay';
@@ -26,13 +26,18 @@ const strokePath = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : '
  * With the Draw tool the GM draws on the map; with the Ping tool anyone drops a marker everyone sees for a moment. */
 /** Combat on the map: the reach of the attack being aimed on this screen and who is in it, and the attacks going on. */
 export interface MapTargeting { attackerId: string; range: number; targetIds: readonly string[]; inRange: ReadonlySet<string> }
+/** A move someone has planned (declared) for a token: drawn as an outline where it will go, with its path. */
+export interface MapPlan { id: string; x: number; y: number }
 export interface AttackLine { key: string; from: string; to: string; state: 'pending' | 'hit' | 'miss' }
 const LINE_COLORS = { pending: '#facc15', hit: '#ef4444', miss: '#9ca3af' } as const;
 
-export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, tool = 'move', drawColor = '#ffffff', pings = [], onPing, onStroke, effectKind = 'fire', effectRadius = 2, onEffect, onEdit, spells = [], onAim, onHop, targeting, onPickTarget, attackLines = [] }: {
+export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, plans = [], tool = 'move', drawColor = '#ffffff', pings = [], onPing, onStroke, effectKind = 'fire', effectRadius = 2, onEffect, onEdit, spells = [], onAim, onHop, targeting, onPickTarget, attackLines = [] }: {
   battle: BattleState; isGM: boolean; viewerId: string; canMove: (t: BattleToken) => boolean;
-  /** Reports a new square; returns where the token really ended up (a player can be held to their movement). */
-  onMove: (id: string, x: number, y: number) => { x: number; y: number } | void;
+  /** A token was dragged and let go here. Dragging only shows an outline; nothing moves until it is let go.
+   * `override`: the GM dragged on past the token's movement (and its resistance) to move it anyway. */
+  onMove: (id: string, x: number, y: number, override: boolean) => void;
+  /** Planned (declared) moves, drawn as outlines with their paths. */
+  plans?: MapPlan[];
   tool?: MapTool; drawColor?: string; pings?: MapPing[];
   onPing?: (x: number, y: number) => void;
   /** The GM's stroke so far (called while drawing and once more when the pen lifts). */
@@ -51,7 +56,8 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
   targeting?: MapTargeting | null; onPickTarget?: (id: string) => void; attackLines?: AttackLine[];
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  // a token being dragged: it stays put; the outline shows where it would go, and how far that is
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; cost: number; limit: number; override: boolean; strain: number } | null>(null);
   const [live, setLive] = useState<Drawing | null>(null);
   const [fxDrag, setFxDrag] = useState<{ id: string; x: number; y: number; radius: number } | null>(null);
   const [menu, setMenu] = useState<MapMenuTarget | null>(null);
@@ -79,21 +85,29 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
     const clampPos = (q: { x: number; y: number }) => ({
       x: Math.max(0, Math.min(cols - TOKEN_SIZE, Math.round(q.x - dx))), y: Math.max(0, Math.min(rows - TOKEN_SIZE, Math.round(q.y - dy))),
     });
-    let last = { x: tx, y: ty };
-    setDrag({ id, ...last });
-    // each time the token crosses into a new square it is sent on, so everyone sees it move while the GM drags
+    // how far it may walk: its movement left during a combat, as far as you like outside one
+    const limit = battle.combat === false ? Infinity : movementLeft(t);
+    let ghost = { x: tx, y: ty }, override = false;
+    setDrag({ id, x: tx, y: ty, cost: 0, limit, override: false, strain: 0 });
     const move = (ev: PointerEvent) => {
-      const next = clampPos(toGrid(ev.clientX, ev.clientY));
-      if (next.x === last.x && next.y === last.y) return;
-      const applied = onMove(id, next.x, next.y);
-      last = applied ? { x: applied.x, y: applied.y } : next;
-      setDrag({ id, ...last });
+      const want = clampPos(toGrid(ev.clientX, ev.clientY));
+      const cost = stepCost({ x: tx, y: ty }, want);
+      let strain = 0;
+      if (cost <= limit) { ghost = want; override = false; }
+      else if (isGM && cost - limit >= OVERRIDE_RESISTANCE) { ghost = want; override = true; }
+      else {
+        // held at the edge of its movement; the GM feels the pull and can drag on past it
+        ghost = stopAlong({ x: tx, y: ty }, want, limit); override = false;
+        strain = isGM ? (cost - limit) / OVERRIDE_RESISTANCE : 0;
+      }
+      setDrag({ id, x: ghost.x, y: ghost.y, cost: stepCost({ x: tx, y: ty }, ghost), limit, override, strain });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       setDrag(null);
-      if (picking && last.x === tx && last.y === ty) onPickTarget!(id);
+      if (ghost.x === tx && ghost.y === ty) { if (picking) onPickTarget!(id); return; }
+      onMove(id, ghost.x, ghost.y, override);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -262,16 +276,50 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
       {targeting && (() => {
         const a = battle.tokens.find(k => k.id === targeting.attackerId);
         if (!a) return null;
-        const ax = drag?.id === a.id ? drag.x : a.x, ay = drag?.id === a.id ? drag.y : a.y, r = targeting.range;
+        const ax = a.x, ay = a.y, r = targeting.range;
         return <rect data-reach={a.id} x={ax - r} y={ay - r} width={TOKEN_SIZE + 2 * r} height={TOKEN_SIZE + 2 * r} rx={Math.min(0.6, r)} fill="#facc15" fillOpacity={0.07}
           stroke="#facc15" strokeOpacity={0.8} strokeWidth={0.08} strokeDasharray="0.4 0.25" style={{ pointerEvents: 'none' }} />;
       })()}
       {strokes.map(d => (
         <path key={d.id} data-drawing={d.id} d={strokePath(d.points)} fill="none" stroke={d.color} strokeWidth={0.22} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.9} style={{ pointerEvents: 'none' }} />
       ))}
+      {/* planned moves (declared this round): an outline where the token will go, and the path there */}
+      {plans.map(pl => {
+        const t = battle.tokens.find(k => k.id === pl.id);
+        if (!t || (t.x === pl.x && t.y === pl.y) || drag?.id === t.id) return null;
+        const c = tokenColor(t, viewerId, isGM), h = TOKEN_SIZE / 2;
+        return (
+          <g key={`plan-${pl.id}`} data-plan={pl.id} style={{ pointerEvents: 'none' }}>
+            <line x1={t.x + h} y1={t.y + h} x2={pl.x + h} y2={pl.y + h} stroke={c} strokeWidth={0.1} strokeOpacity={0.7} strokeDasharray="0.3 0.2" strokeLinecap="round" />
+            <rect x={pl.x} y={pl.y} width={TOKEN_SIZE} height={TOKEN_SIZE} rx={0.35} fill={c} fillOpacity={0.12} stroke={c} strokeOpacity={0.8} strokeWidth={0.08} strokeDasharray="0.3 0.2" />
+            <text x={pl.x + h} y={pl.y + h + 0.2} textAnchor="middle" fontSize={0.5} fill="#ffffff" stroke="#000000" strokeWidth={0.12} paintOrder="stroke">{stepCost(t, pl)} m</text>
+          </g>
+        );
+      })}
+      {/* the token being dragged: how far it can walk, the outline where it would land and the path there */}
+      {drag && (() => {
+        const t = battle.tokens.find(k => k.id === drag.id);
+        if (!t) return null;
+        const h = TOKEN_SIZE / 2, L = drag.limit;
+        const c = drag.override ? '#f97316' : tokenColor(t, viewerId, isGM);
+        const label = drag.override ? `${drag.cost} m · GM override` : Number.isFinite(L) ? `${drag.cost} / ${L} m` : `${drag.cost} m`;
+        const below = drag.y + TOKEN_SIZE + 0.9 <= rows;
+        return (
+          <g data-drag-preview={t.id} style={{ pointerEvents: 'none' }}>
+            {Number.isFinite(L) && <rect x={t.x - L} y={t.y - L} width={TOKEN_SIZE + 2 * L} height={TOKEN_SIZE + 2 * L} rx={0.4} fill="#38bdf8" fillOpacity={0.06}
+              stroke="#38bdf8" strokeOpacity={0.7} strokeWidth={0.08} strokeDasharray="0.4 0.25" />}
+            {drag.strain > 0 && <rect x={t.x - L - OVERRIDE_RESISTANCE} y={t.y - L - OVERRIDE_RESISTANCE} width={TOKEN_SIZE + 2 * (L + OVERRIDE_RESISTANCE)} height={TOKEN_SIZE + 2 * (L + OVERRIDE_RESISTANCE)} rx={0.4}
+              fill="none" stroke="#f97316" strokeOpacity={0.25 + 0.6 * Math.min(1, drag.strain)} strokeWidth={0.08} strokeDasharray="0.2 0.3" />}
+            <line x1={t.x + h} y1={t.y + h} x2={drag.x + h} y2={drag.y + h} stroke={c} strokeWidth={0.12} strokeOpacity={0.9} strokeDasharray="0.35 0.2" strokeLinecap="round" />
+            <rect x={drag.x} y={drag.y} width={TOKEN_SIZE} height={TOKEN_SIZE} rx={0.35} fill={c} fillOpacity={0.25} stroke={c} strokeWidth={0.1} strokeDasharray="0.3 0.18" />
+            <text x={drag.x + h} y={below ? drag.y + TOKEN_SIZE + 0.7 : drag.y - 0.3} textAnchor="middle" fontSize={0.55} fontWeight={700} fill="#ffffff" stroke="#000000" strokeWidth={0.14} paintOrder="stroke">{label}</text>
+            {drag.strain > 0 && <text x={drag.x + h} y={below ? drag.y + TOKEN_SIZE + 1.3 : drag.y - 0.9} textAnchor="middle" fontSize={0.42} fill="#fdba74" stroke="#000000" strokeWidth={0.12} paintOrder="stroke">keep dragging to override</text>}
+          </g>
+        );
+      })()}
       {battle.tokens.map(t => {
-        const x = drag?.id === t.id ? drag.x : t.x;
-        const y = drag?.id === t.id ? drag.y : t.y;
+        const x = t.x;
+        const y = t.y;
         const color = tokenColor(t, viewerId, isGM);
         const shown = tokenName(t, viewerId, isGM);
         const named = true;
@@ -301,7 +349,7 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
       })}
       {targeting && battle.tokens.filter(t => t.id !== targeting.attackerId && (targeting.inRange.has(t.id) || targeting.targetIds.includes(t.id))).map(t => {
         const isTarget = targeting.targetIds.includes(t.id), ok = targeting.inRange.has(t.id);
-        const x = drag?.id === t.id ? drag.x : t.x, y = drag?.id === t.id ? drag.y : t.y;
+        const x = t.x, y = t.y;
         return (
           <g key={`tg-${t.id}`} data-target-mark={t.id} data-in-range={ok ? '1' : '0'} style={{ pointerEvents: 'none' }}>
             <rect x={x - 0.18} y={y - 0.18} width={TOKEN_SIZE + 0.36} height={TOKEN_SIZE + 0.36} rx={0.5} fill="none"

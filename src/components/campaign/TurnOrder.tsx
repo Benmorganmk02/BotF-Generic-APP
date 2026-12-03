@@ -3,13 +3,14 @@ import type { BattleState } from '../../utils/battle';
 import type { Declaration, DeclKind, Initiative } from '../../utils/turnOrder';
 import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder, meleeAttackersOf, DECL_KINDS, MAX_NOTE } from '../../utils/turnOrder';
 import { multiTargetNote } from '../../utils/combat';
+import { stepCost, movementLeft } from '../../utils/battle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'lucide-react';
 
 /** The turn order of the running combat. Each round: everyone declares, lowest initiative first, then everyone acts,
  * highest initiative first. The GM rolls initiative and moves it on; everyone sees whose step it is. */
-export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor }: {
+export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow }: {
   battle: BattleState; isGM: boolean;
   /** Token ids this screen runs (the GM's NPCs, or a player's own characters): highlighted as "you". */
   mine: ReadonlySet<string>;
@@ -21,6 +22,11 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   onDeclare: (charId: string, d: Declaration) => void;
   /** The attacks a character can declare (its weapons). */
   attacksFor: (charId: string) => { key: string; name: string; freeTargets: number }[];
+  /** Moves planned on this screen by dragging tokens in the Declare phase (not declared yet). */
+  planned: Record<string, { x: number; y: number }>;
+  onClearPlan: (charId: string) => void;
+  /** Moves the token now (making its declared move on its turn to act). */
+  onMoveNow: (charId: string, x: number, y: number) => void;
 }) {
   const t = battle.turns;
   const missing = missingInitiative(battle);
@@ -40,7 +46,9 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   const describe = (d: Declaration) => {
     const kind = DECL_KINDS.find(k => k.key === d.kind)?.label ?? d.kind;
     const who = d.targets.map(nameOf).filter(Boolean).join(', ');
-    return `${kind}${d.kind === 'attack' && d.attackName ? ` with ${d.attackName}` : ''}${who ? ` → ${who}` : ''}${d.note ? ` · "${d.note}"` : ''}`;
+    const tok = battle.tokens.find(k => k.id === Object.keys(decl).find(id => decl[id] === d));
+    const mv = d.move && tok ? ` · moves ${stepCost(tok, d.move)} m` : '';
+    return `${kind}${d.kind === 'attack' && d.attackName ? ` with ${d.attackName}` : ''}${who ? ` → ${who}` : ''}${mv}${d.note ? ` · "${d.note}"` : ''}`;
   };
   const nextLabel = !t || !order.length ? 'Next' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Next round';
 
@@ -113,7 +121,18 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
       )}
       {canDeclare && current && (
         <DeclareForm key={`${t!.round}:${current.id}`} name={nameOf(current.id)} selfId={current.id} tokens={battle.tokens.filter(k => k.id !== current.id)}
-          nameOf={nameOf} attacks={attacksFor(current.id)} attackers={meleeAttackersOf(battle, current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
+          nameOf={nameOf} attacks={attacksFor(current.id)} attackers={meleeAttackersOf(battle, current.id)}
+          plan={planned[current.id] ? { ...planned[current.id], cost: stepCost(current, planned[current.id]), left: battle.combat === false ? null : movementLeft(current) } : undefined}
+          onClearPlan={() => onClearPlan(current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
+      )}
+      {/* on its turn to act, a character with a declared move can make it in one tap */}
+      {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && decl[current.id]?.move && (decl[current.id].move!.x !== current.x || decl[current.id].move!.y !== current.y) && (
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onMoveNow(current.id, decl[current.id].move!.x, decl[current.id].move!.y)}>
+            Make the declared move ({stepCost(current, decl[current.id].move!)} m)
+          </Button>
+          <span className="text-[11px] text-muted-foreground">Or drag {nameOf(current.id)} on the map.</span>
+        </div>
       )}
       {t && order.length > 0 && missing.length > 0 && (
         <p className="text-[11px] text-muted-foreground">Not in the order yet: {missing.map(k => nameOf(k.id)).join(', ')}.</p>
@@ -123,10 +142,12 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
 }
 
 /** The declaration for the character whose step it is: what it will do, at whom, and a note. */
-function DeclareForm({ name, tokens, nameOf, attacks, attackers, gmForPlayer, onDeclare }: {
+function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPlan, gmForPlayer, onDeclare }: {
   name: string; selfId: string; tokens: BattleState['tokens']; nameOf: (id: string) => string;
   /** Who already declared a melee attack on this character: they count as its targets for the multi-target rule. */
   attackers: string[];
+  /** The move planned by dragging the token on the map (how far, and how far it can walk). */
+  plan?: { x: number; y: number; cost: number; left: number | null }; onClearPlan: () => void;
   attacks: { key: string; name: string; freeTargets: number }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
 }) {
   const [kind, setKind] = useState<DeclKind>('attack');
@@ -141,6 +162,7 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, gmForPlayer, on
   const submit = () => onDeclare({
     kind, attack: kind === 'attack' ? chosen?.key : undefined, attackName: kind === 'attack' ? chosen?.name : undefined,
     targets: aims ? targets : [], note: note.trim().slice(0, MAX_NOTE), at: Date.now(),
+    move: plan ? { x: plan.x, y: plan.y } : undefined,
   });
   return (
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-2 space-y-2">
@@ -172,6 +194,14 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, gmForPlayer, on
           {kind === 'attack' && engaged > 1 && <p className="text-[11px] text-amber-400">{multiTargetNote(engaged, chosen?.freeTargets ?? 0)}</p>}
         </div>
       )}
+      <div className="flex items-center gap-2 flex-wrap text-[11px]">
+        {plan ? (
+          <>
+            <span className="text-foreground">Movement: <span className="font-semibold">{plan.cost} m</span>{plan.left !== null ? ` of ${plan.left} m` : ''} (the outline on the map)</span>
+            <button className="underline underline-offset-2 text-muted-foreground" onClick={onClearPlan}>No movement</button>
+          </>
+        ) : <span className="text-muted-foreground">Movement: drag {name} on the map to plan where it moves (it moves when it acts).</span>}
+      </div>
       <Input value={note} maxLength={MAX_NOTE} onChange={e => setNote(e.target.value)} placeholder="Anything else (optional): flank left, guard the door..." className="h-8 text-xs" aria-label="Declaration note" />
       <div className="flex items-center gap-2 flex-wrap">
         <Button size="sm" className="h-8 gap-1" onClick={submit} disabled={aims && kind === 'attack' && !targets.length}><Megaphone className="h-3.5 w-3.5" />Declare</Button>

@@ -19,6 +19,8 @@ export interface Declaration {
   targets: string[];
   /** Anything else, in the player's words. */
   note: string;
+  /** Where it plans to move (the token's top-left square), dragged on the map while declaring. */
+  move?: { x: number; y: number };
   at: number;
 }
 export const MAX_NOTE = 200;
@@ -128,6 +130,7 @@ export function parseDeclaration(raw: unknown): Declaration | undefined {
     attackName: typeof d.attackName === 'string' ? d.attackName.slice(0, 80) : undefined,
     targets: Array.isArray(d.targets) ? d.targets.filter((x): x is string => typeof x === 'string').slice(0, 30) : [],
     note: typeof d.note === 'string' ? d.note.slice(0, MAX_NOTE) : '',
+    move: d.move && typeof d.move.x === 'number' && typeof d.move.y === 'number' ? { x: Math.round(d.move.x), y: Math.round(d.move.y) } : undefined,
     at: typeof d.at === 'number' ? d.at : Date.now(),
   };
 }

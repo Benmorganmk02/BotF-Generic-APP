@@ -606,6 +606,8 @@ export default function CampaignPage() {
   // A player's active character: the one run from the controls on this page (kept on this device)
   const [activeCharId, setActiveCharId] = usePersistedState<string>(`botv_active_char:${campaignId}`, '', 365 * 24 * 60 * 60 * 1000);
   const activePanel = useRef<HTMLDivElement>(null);
+  // moves planned on this screen in the Declare phase (by token id), not yet declared; cleared each new round
+  const [planned, setPlanned] = useState<Record<string, { x: number; y: number }>>({});
   const [collapsedNpcs, setCollapsedNpcs] = usePersistedState<Record<string, boolean>>(`botv_npc_collapsed:${campaignId}`, {}, 365 * 24 * 60 * 60 * 1000);
   const [removeTarget, setRemoveTarget] = useState<CampaignChar | null>(null);
   const [assignTarget, setAssignTarget] = useState<CampaignChar | null>(null);
@@ -972,7 +974,20 @@ export default function CampaignPage() {
     resetMyBattleMovement({ campaignId, tokenId: id }).catch(() => { /* the GM can give the movement back */ });
   };
   useEffect(() => () => { void flushMove(); }, [flushMove]);
-  // a drag reports every square it enters; the GM moves any token, a player only their own
+  // A token was dragged and let go. In the Declare phase of the turn order that plans the move (it goes into the
+  // character's declaration); otherwise the token moves. The GM's override (dragged past the resistance) always moves it.
+  const dropToken = (id: string, x: number, y: number, override: boolean) => {
+    const cur = battleRef.current;
+    const t = cur?.turns;
+    if (cur && cur.combat !== false && t?.phase === 'declare' && t.init[id] && !override) {
+      setPlanned(m => ({ ...m, [id]: { x, y } }));
+      const d = t.decl?.[id];
+      if (d) sendDeclaration(id, { ...d, move: { x, y }, at: Date.now() });
+      return;
+    }
+    moveToken_(id, x, y);
+  };
+  // the GM moves any token, a player only their own
   const moveToken_ = (id: string, x: number, y: number): { x: number; y: number } | undefined => {
     if (!isGM) return moveOwnToken(id, x, y);
     // the GM is never held to the walking speed (it is only counted), so a push or a dash is the GM's call
@@ -1030,6 +1045,8 @@ export default function CampaignPage() {
   };
 
   // Turn order: when the step moves to a character this screen runs, it becomes the active character (and a player is told)
+  const turnRound = battle?.turns ? `${battle.startedAt ?? ''}:${battle.turns.round}` : '';
+  useEffect(() => { setPlanned({}); }, [turnRound]);
   const turnFocus = useRef<(id: string) => void>(() => {});
   const turnStep = battle?.turns && battle.combat !== false ? `${battle.turns.round}:${battle.turns.phase}:${battle.turns.currentId ?? ''}` : '';
   useEffect(() => { if (turnStep && battle?.turns?.currentId) turnFocus.current(battle.turns.currentId); }, [turnStep]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1080,6 +1097,11 @@ export default function CampaignPage() {
     return out;
   };
   const mineIds = new Set(controllable.map(c => c.id));
+  // planned moves on the map: this screen's own plans, and every declared move this round
+  const mapPlans = battle?.turns && battle.combat !== false ? battle.tokens.flatMap(t => {
+    const p = planned[t.id] ?? battle.turns!.decl?.[t.id]?.move;
+    return p ? [{ id: t.id, ...p }] : [];
+  }) : [];
 
   // Magic on the map: what the aimed spell covers and hits, and the spells just cast
   const viewer = user?.id ?? '';
@@ -1206,7 +1228,7 @@ export default function CampaignPage() {
       <BattleCombatProvider value={combatLink}>
       <div className="max-w-4xl mx-auto p-4 max-sm:pb-10 space-y-4">
         {battle?.active && (
-          <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={moveToken_} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
+          <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={dropToken} plans={mapPlans} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
             spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote}
             targeting={mapTargeting} onPickTarget={pickTarget} attackLines={attackLines} combatNote={combatNote}
             below={<CombatLog exchanges={shownExchanges} nameOf={nameOf} defenseFor={defenseFor} canOverride={e => e.senderId === meId || isGM} canDamage={e => e.senderId === meId || isGM}
@@ -1215,7 +1237,8 @@ export default function CampaignPage() {
 
         {/* The turn order of the running combat: declare lowest first, act highest first */}
         {battle?.active && battle.combat !== false && (
-          <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor} />
+          <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
+            planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} />
         )}
 
         {/* The active character: one set of controls (health, stamina, mana, turns, attacks) for the character picked

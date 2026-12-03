@@ -135,6 +135,15 @@ export const WALK_SPEED = 10;
 /** Squares walked to get from one spot to another: a diagonal step counts as one. */
 export const stepCost = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 export const movementLeft = (t: BattleToken) => Math.max(0, WALK_SPEED - (t.moved ?? 0));
+/** How far past a token's movement the GM has to keep dragging before the GM overrides it (first guess). */
+export const OVERRIDE_RESISTANCE = 3;
+/** The farthest a token gets along the line towards `to` with `left` metres of walking. */
+export function stopAlong(from: { x: number; y: number }, to: { x: number; y: number }, left: number): { x: number; y: number } {
+  const cost = stepCost(from, to);
+  if (cost <= left) return { x: to.x, y: to.y };
+  const f = Math.max(0, left) / cost;
+  return { x: from.x + Math.trunc((to.x - from.x) * f), y: from.y + Math.trunc((to.y - from.y) * f) };
+}
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const overlaps = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) < TOKEN_SIZE && Math.abs(a.y - b.y) < TOKEN_SIZE;
@@ -178,8 +187,7 @@ export function limitMove(b: BattleState, id: string, x: number, y: number): { x
   const cost = stepCost(t, to), left = movementLeft(t);
   if (b.combat === false) return { ...to, cost, limited: false }; // no combat: walk as far as you like
   if (cost <= left) return { ...to, cost, limited: false };
-  const f = left / cost;
-  const stop = { x: t.x + Math.trunc((to.x - t.x) * f), y: t.y + Math.trunc((to.y - t.y) * f) };
+  const stop = stopAlong(t, to, left);
   return { ...stop, cost: stepCost(t, stop), limited: true };
 }
 
