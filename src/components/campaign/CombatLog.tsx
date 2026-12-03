@@ -61,7 +61,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, onDef
         <p className="flex-1 text-foreground">{ex.counter && <span className="text-amber-400 font-semibold">Counter: </span>}<span className="font-semibold">{who}</span> {ex.counter ? 'hits back at' : 'attacks'} <span className="font-semibold">{whom}</span> with {ex.attack.name} <span className="text-muted-foreground">({KIND_WORD[ex.kind]}, {ex.gap} m, {ex.targeted ? 'aimed at the ' : ''}{INJURY_LOCATION_LABELS[ex.location].toLowerCase()})</span></p>
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground" aria-label="Hide this attack" title="Hide this attack (only on your screen)"><X className="h-3.5 w-3.5" /></button>
       </div>
-      {ex.difficulty && <p className="text-muted-foreground">Difficulty to hit: <span className="font-semibold text-foreground">{ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add}</span> (range {ex.difficulty.base}{COVER_INFO[ex.difficulty.cover].add ? `, ${COVER_INFO[ex.difficulty.cover].label.toLowerCase()} +${COVER_INFO[ex.difficulty.cover].add}` : ''}){ex.stage === 'defend' ? '. The target can raise it.' : ''}</p>}
+      {ex.difficulty && <p className="text-muted-foreground">Difficulty to hit: <span className="font-semibold text-foreground">{ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add}</span>{ex.stage === 'defend' ? '. The target can raise it.' : ''}</p>}
       <p className="flex items-center gap-1.5 flex-wrap"><span className="text-muted-foreground">Attack:</span> <span className="font-bold text-foreground">{ex.attack.successes} successes</span> <span className="text-muted-foreground">({ex.attack.dice}d6)</span> <DiceRow r={ex.attack} /></p>
 
       {ex.defense ? (

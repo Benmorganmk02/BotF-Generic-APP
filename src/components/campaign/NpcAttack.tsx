@@ -4,8 +4,8 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, COVER_INFO, DEFAULT_LOCATION, multiTargetPenalty, multiTargetNote } from '../../utils/combat';
-import type { CombatExchange, Cover } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, multiTargetNote } from '../../utils/combat';
+import type { CombatExchange } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
 import type { InjuryLocation } from '../../types/character';
 import { Button } from '@/components/ui/button';
@@ -32,7 +32,9 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   // A targeted attack aims at a chosen spot; any other attack lands on the torso
   const [targeted, setTargeted] = useState(false);
   const [loc, setLoc] = useState<InjuryLocation>('head');
-  const [cover, setCover] = useState<Cover>('none');
+  // A ranged attack's difficulty to hit: typed in by hand (empty: worked out from the range)
+  const [typedDiff, setTypedDiff] = useState('');
+  const typed = typedDiff.trim() === '' || !Number.isFinite(Number(typedDiff)) ? null : Math.max(0, Math.round(Number(typedDiff)));
   const chosen = options.find(o => o.key === key) ?? null;
   const targeting = link?.targeting?.attackerId === myId ? link.targeting : null;
   const targetIds = targeting?.targetIds ?? [];
@@ -96,13 +98,13 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
     const r = rollPool(dice, adv);
     const name = picked.length > 1 ? `${chosen.name} (${picked.length} targets${penalty ? `, -${penalty}` : ''})` : chosen.name;
     for (const t of picked) {
-      const diff = chosen.kind === 'ranged' ? rangeDifficulty(t.gap, chosen.range) : null;
+      const diff = chosen.kind === 'ranged' ? (typed ?? rangeDifficulty(t.gap, chosen.range)) : null;
       const ex: CombatExchange = {
         id: newExchangeId(), at: Date.now(), senderId: '', attackerId: myId, targetId: t.token.id, kind: chosen.kind, gap: t.gap,
         attack: { name, dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
         damage: chosen.damage, stage: 'defend',
         location: targeted ? loc : DEFAULT_LOCATION, targeted,
-        ...(diff !== null ? { difficulty: { base: diff, cover } } : {}),
+        ...(diff !== null ? { difficulty: { base: diff, cover: 'none' as const } } : {}),
       };
       link.attack(ex);
     }
@@ -165,11 +167,12 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
 
       {chosen?.kind === 'ranged' && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
-          <select value={cover} onChange={e => setCover(e.target.value as Cover)} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs" aria-label="Target's cover">
-            {(Object.keys(COVER_INFO) as Cover[]).map(k => <option key={k} value={k}>{COVER_INFO[k].label}{COVER_INFO[k].add ? ` (+${COVER_INFO[k].add})` : ''}</option>)}
-          </select>
+          <label className="flex items-center gap-1.5 text-foreground">Difficulty to hit
+            <input type="number" inputMode="numeric" min={0} value={typedDiff} onChange={e => setTypedDiff(e.target.value)} placeholder={difficulty !== null ? String(difficulty) : 'auto'}
+              aria-label="Difficulty to hit" className="h-7 w-14 rounded-md border border-input bg-background px-1.5 text-xs text-center" />
+          </label>
           {difficulty !== null && (
-            <span className="text-muted-foreground">Difficulty to hit{picked.length > 1 ? ` ${link.nameOf(target!.token.id)}` : ''} <span className="font-bold text-foreground">{difficulty + COVER_INFO[cover].add}</span> ({difficulty} for {target!.gap} m of {chosen.range} m{COVER_INFO[cover].add ? `, +${COVER_INFO[cover].add} cover` : ''}). The target can raise it with Acrobatics or Intuition.</span>
+            <span className="text-muted-foreground">{typed !== null ? <>Set to <span className="font-bold text-foreground">{typed}</span>{picked.length > 1 ? ' for every target' : ''}.</> : <>Empty uses the range: <span className="font-bold text-foreground">{difficulty}</span>{picked.length > 1 ? ` for ${link.nameOf(target!.token.id)}` : ''} ({target!.gap} m of {chosen.range} m).</>} The target can raise it with Acrobatics or Intuition.</span>
           )}
         </div>
       )}
