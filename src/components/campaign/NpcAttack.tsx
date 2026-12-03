@@ -4,8 +4,10 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId } from '../../utils/combat';
-import type { CombatExchange } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, COVER_INFO, DEFAULT_LOCATION } from '../../utils/combat';
+import type { CombatExchange, Cover } from '../../utils/combat';
+import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
+import type { InjuryLocation } from '../../types/character';
 import { Button } from '@/components/ui/button';
 import { Crosshair, Dices, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -27,6 +29,10 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   const options = attackOptions(c, opponents);
   const [key, setKey] = useState<string>(() => options.find(o => !o.blocked)?.key ?? options[0]?.key ?? '');
   const [adv, setAdv] = useState<Advantage>('normal');
+  // A targeted attack aims at a chosen spot; any other attack lands on the torso
+  const [targeted, setTargeted] = useState(false);
+  const [loc, setLoc] = useState<InjuryLocation>('head');
+  const [cover, setCover] = useState<Cover>('none');
   const chosen = options.find(o => o.key === key) ?? null;
   const targeting = link?.targeting?.attackerId === myId ? link.targeting : null;
   const targetId = targeting?.targetId;
@@ -52,6 +58,8 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : chosen.dice <= 0 ? 'No dice to roll'
     : !target ? 'Pick a target' : !target.inRange ? `Out of reach (${target.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn' : '';
 
+  const difficulty = chosen?.kind === 'ranged' && target ? rangeDifficulty(target.gap, chosen.range) : null;
+
   const roll = () => {
     if (!chosen || !target || why) return;
     if (inCombat && !spendAction()) { toast.error('No action left this turn', { description: 'New Turn gives it back.' }); return; }
@@ -64,6 +72,8 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
       id: newExchangeId(), at: Date.now(), senderId: '', attackerId: myId, targetId: target.token.id, kind: chosen.kind, gap: target.gap,
       attack: { name: chosen.name, dice: chosen.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
       damage: chosen.damage, stage: 'defend',
+      location: targeted ? loc : DEFAULT_LOCATION, targeted,
+      ...(difficulty !== null ? { difficulty: { base: difficulty, cover } } : {}),
     };
     link.attack(ex);
   };
@@ -89,7 +99,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
       )}
 
       <button onClick={onOpenMagic} className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground">
-        <Sparkles className="h-3 w-3" />Spells: aim and cast them from the Magic tab. Everyone a damaging spell hits rolls to dodge or resist it.
+        <Sparkles className="h-3 w-3" />Spells: aim and cast them from the Magic tab. A damaging spell lands on everyone it hits.
       </button>
 
       {chosen && (
@@ -109,6 +119,28 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
         </div>
       )}
 
+      {chosen?.kind === 'ranged' && (
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <select value={cover} onChange={e => setCover(e.target.value as Cover)} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs" aria-label="Target's cover">
+            {(Object.keys(COVER_INFO) as Cover[]).map(k => <option key={k} value={k}>{COVER_INFO[k].label}{COVER_INFO[k].add ? ` (+${COVER_INFO[k].add})` : ''}</option>)}
+          </select>
+          {difficulty !== null && (
+            <span className="text-muted-foreground">Difficulty to hit <span className="font-bold text-foreground">{difficulty + COVER_INFO[cover].add}</span> ({difficulty} for {target!.gap} m of {chosen.range} m{COVER_INFO[cover].add ? `, +${COVER_INFO[cover].add} cover` : ''}). The target can raise it with Acrobatics or Intuition.</span>
+          )}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 flex-wrap text-xs">
+        <label className="flex items-center gap-1.5 cursor-pointer text-foreground">
+          <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={targeted} onChange={e => setTargeted(e.target.checked)} />Targeted attack
+        </label>
+        {targeted ? (
+          <select value={loc} onChange={e => setLoc(e.target.value as InjuryLocation)} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs" aria-label="Aim at">
+            {INJURY_LOCATIONS.map(l => <option key={l} value={l}>{INJURY_LOCATION_LABELS[l]}</option>)}
+          </select>
+        ) : <span className="text-muted-foreground">Lands on the torso</span>}
+      </div>
+
       <div className="flex items-center gap-2 flex-wrap">
         <div className="inline-flex rounded-md border border-border overflow-hidden" role="radiogroup" aria-label="Advantage">
           {ADV.map(a => (
@@ -122,7 +154,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
         {why && <span className="text-[11px] text-muted-foreground">{why}</span>}
       </div>
       <p className="text-[11px] text-muted-foreground">
-        The target rolls a defense on their screen. The result and your damage roll show under the map.{inCombat ? ' An attack uses your action for the turn.' : ''}
+        The target rolls back on their screen (melee against melee; Acrobatics or Intuition against a shot). The result and your damage roll show under the map.{inCombat ? ' An attack uses your action for the turn.' : ''}
       </p>
     </div>
   );

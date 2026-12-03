@@ -14,7 +14,19 @@ import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitT
 import type { HitTierKey } from './gunData';
 import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
-import { getTotalInjuryDiceLoss, resolveHitVsArmor, applyArmorDegrade, INJURY_LEVELS } from './armorInjury';
+import { getTotalInjuryDiceLoss, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
+import { combatStr } from './mechanics';
+
+/** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
+ * spells land). Turn them on here. */
+export const DODGE_ENABLED = false;
+export const RESIST_ENABLED = false;
+
+/** The armor protecting one spot on a sheet (0 when the sheet is not known). */
+export const armorAt = (c: Character | null, loc: InjuryLocation) => (c ? getArmorForLocation(c, loc) : 0);
+
+/** Where an attack lands when it is not a targeted attack. */
+export const DEFAULT_LOCATION: InjuryLocation = 'torso';
 
 export type AttackKind = 'melee' | 'ranged' | 'magic';
 
@@ -35,6 +47,19 @@ export const BOW_RANGE = 60;
 export const CROSSBOW_RANGE = 50;
 export const GUN_RANGE: Record<string, number> = { rimfire: 30, handgun: 25, smg: 30, carbine: 60, rifle: 120 };
 export const GUN_RANGE_DEFAULT = 40;
+
+/** Cover the target is behind, for a ranged attack. First guess: partial cover +1 to the difficulty, heavy cover +2. */
+export type Cover = 'none' | 'partial' | 'heavy';
+export const COVER_INFO: Record<Cover, { label: string; add: number }> = {
+  none: { label: 'No cover', add: 0 }, partial: { label: 'Partial cover', add: 1 }, heavy: { label: 'Heavy cover', add: 2 },
+};
+/** First guess at a ranged attack's base difficulty to hit, by how far away the target is out of the weapon's range:
+ * up to a quarter of it 1, up to half 2, further 3. Cover adds to it. */
+export function rangeDifficulty(gap: number, range: number): number {
+  if (gap <= range / 4) return 1;
+  if (gap <= range / 2) return 2;
+  return 3;
+}
 
 /** The two sides on the map: the players with their friendly NPCs, and the hostile NPCs. */
 export const sideOf = (t: Pick<BattleToken, 'kind' | 'hostile'>) => (t.kind === 'npc' && t.hostile ? 'foe' : 'party');
@@ -181,22 +206,29 @@ function skillDefense(c: Character, key: 'acrobatics' | 'intuition', name: strin
   return { key, name, dice: autoFail ? 0 : Math.max(3, 3 + combined), advDice: 0, guaranteed: 0, disLvl, note: autoFail ? 'Auto-fail' : note };
 }
 
-/** First guess at what a target can defend with:
- * - any attack: Dodge, an Acrobatics roll;
- * - a melee attack: also Parry with one of its own melee weapons (that weapon's attack dice, with a sword's defense
- *   advantage dice and Challenge to Hit);
- * - a spell: also Resist, an Intuition roll. */
+/** What a target can defend with in open combat:
+ * - a melee attack: an opposed melee roll with one of its own melee weapons (that weapon's attack dice, with a sword's
+ *   defense advantage dice and Challenge to Hit), or bare hands (3 + Strength) when it has none;
+ * - a ranged attack: an Acrobatics or Intuition roll that can raise the shot's difficulty;
+ * - Dodge and spell Resist only while they are switched on (DODGE_ENABLED, RESIST_ENABLED). */
 export function defenseOptions(c: Character, kind: AttackKind): DefenseOption[] {
-  const out: DefenseOption[] = [skillDefense(c, 'acrobatics', 'Dodge', 'dex', 'Acrobatics')];
+  const out: DefenseOption[] = [];
   if (kind === 'melee') {
     for (const w of c.weapons ?? []) {
       const m = meleeAttackDice(c, w);
       if (!m.linked || m.dice <= 0) continue;
-      out.push({ key: `parry:${w.id}`, name: `Parry with ${w.name}`, dice: m.dice, advDice: m.advDice, guaranteed: m.challenge, disLvl: 0,
+      out.push({ key: `melee:${w.id}`, name: `Melee with ${w.name}`, dice: m.dice, advDice: m.advDice, guaranteed: m.challenge, disLvl: 0,
         note: [m.advDice ? `advantage on ${m.advDice}` : '', m.challenge ? `+${m.challenge} Challenge to Hit` : ''].filter(Boolean).join(', ') || undefined });
     }
+    if (!out.length) out.push({ key: 'melee:bare', name: 'Melee, bare hands', dice: Math.max(1, 3 + combatStr(c)), advDice: 0, guaranteed: 0, disLvl: 0, note: '3 + Strength' });
+    if (DODGE_ENABLED) out.push(skillDefense(c, 'acrobatics', 'Dodge', 'dex', 'Acrobatics'));
+  } else if (kind === 'ranged') {
+    out.push(skillDefense(c, 'acrobatics', 'Acrobatics', 'dex', 'DEX'));
+    out.push(skillDefense(c, 'intuition', 'Intuition', 'wis', 'WIS'));
+  } else {
+    if (DODGE_ENABLED) out.push(skillDefense(c, 'acrobatics', 'Dodge', 'dex', 'Acrobatics'));
+    if (RESIST_ENABLED) out.push(skillDefense(c, 'intuition', 'Resist', 'wis', 'Intuition'));
   }
-  if (kind === 'magic') out.push(skillDefense(c, 'intuition', 'Resist', 'wis', 'Intuition'));
   return out;
 }
 
@@ -220,10 +252,16 @@ export interface CombatExchange {
   gap: number;
   attack: RollRecord;
   damage: DamageSpec;
+  /** Where it lands: the torso, or the spot a targeted attack aimed at. */
+  location: InjuryLocation;
+  targeted?: boolean;
+  /** A ranged attack's difficulty to hit before the defender's roll: from the range, plus cover. */
+  difficulty?: { base: number; cover: Cover };
   /** The target's roll; `by` says if it was rolled, typed in from real dice, or skipped. */
   defense?: RollRecord & { by: 'roll' | 'typed' | 'none' };
-  /** Hit or miss, the successes the attack won by, and for a firearm its hit tier. */
-  outcome?: { hit: boolean; net: number; tier?: HitTierKey };
+  /** Hit or miss; the successes it won by; the armor where it lands and how many successes got past it; for a ranged
+   * attack the difficulty it had to beat; for a firearm its hit tier. */
+  outcome?: { hit: boolean; net: number; armor: number; through: number; challenge?: number; tier?: HitTierKey };
   /** The damage roll and where it landed. */
   dmg?: { rolls: number[]; total: number; formula: string; location?: InjuryLocation };
   /** What the target's sheet took, said by the screen that runs the target. */
@@ -231,28 +269,39 @@ export interface CombatExchange {
   stage: ExchangeStage;
 }
 
-/** The defense is in: hit or miss. A firearm uses its hit tiers with the defense roll as the Challenge to Hit (matching
- * it is a graze); every other attack must beat the defense (a tie goes to the defender). A spell that hits does its
- * set damage at once. */
-export function resolveDefense(ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>): CombatExchange {
+/** The defense is in (with the armor where the attack lands, read from the target's sheet): hit or miss.
+ * - Melee: opposed melee rolls; equal successes cancel out, so the attacker must roll more.
+ * - Ranged: the defender's Acrobatics or Intuition successes raise the difficulty if they beat it (first guess: the
+ *   higher of the two counts); the shot must beat it. A firearm uses its hit tiers against it (matching it is a graze).
+ * - The successes it won by then meet the armor: what armor stops does no damage but still wears the armor down.
+ * - A spell that lands does its set damage at once. */
+export function resolveDefense(ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, armor: number): CombatExchange {
   if (ex.defense) return ex;
   const a = ex.attack.successes, d = defense.successes;
-  if (ex.damage.kind === 'gun') {
-    const tier = getHitTier(a, d).key;
-    const hit = tier !== 'miss';
-    return { ...ex, defense, outcome: { hit, net: Math.max(0, a - d), tier }, stage: hit ? 'damage' : 'miss' };
-  }
-  const hit = a > d;
-  const next: CombatExchange = { ...ex, defense, outcome: { hit, net: Math.max(0, a - d) }, stage: hit ? 'damage' : 'miss' };
-  if (hit && ex.damage.kind === 'fixed') {
+  if (ex.kind === 'magic') {
+    const hit = defense.by === 'none' || a > d;
+    if (!hit) return { ...ex, defense, outcome: { hit: false, net: 0, armor: 0, through: 0 }, stage: 'miss' };
     const amount = Math.round(ex.damage.amount ?? 0);
-    return { ...next, dmg: { rolls: [], total: amount, formula: `${amount} spell damage` }, stage: 'done' };
+    return { ...ex, defense, outcome: { hit: true, net: Math.max(0, a - d), armor: 0, through: 0 }, dmg: { rolls: [], total: amount, formula: `${amount} spell damage` }, stage: 'done' };
   }
-  return next;
+  const challenge = ex.difficulty ? Math.max(ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add, d) : d;
+  if (ex.damage.kind === 'gun') {
+    const tier = getHitTier(a, challenge).key;
+    const hit = tier !== 'miss';
+    const net = Math.max(0, a - challenge);
+    return { ...ex, defense, outcome: { hit, net, armor, through: Math.max(0, net - armor), challenge, tier }, stage: hit ? 'damage' : 'miss' };
+  }
+  const net = Math.max(0, a - challenge);
+  const through = Math.max(0, net - armor);
+  const outcome = { hit: net > 0, net, armor, through, ...(ex.difficulty ? { challenge } : {}) };
+  if (!outcome.hit) return { ...ex, defense, outcome, stage: 'miss' };
+  // stopped by armor: no damage, but the armor takes it
+  if (through === 0) return { ...ex, defense, outcome, dmg: { rolls: [], total: 0, formula: `armor ${armor} stopped all ${net}`, location: ex.location }, stage: 'done' };
+  return { ...ex, defense, outcome, stage: 'damage' };
 }
 
 /** The attacker rolls damage. */
-export function rollExchangeDamage(ex: CombatExchange, location: InjuryLocation): CombatExchange {
+export function rollExchangeDamage(ex: CombatExchange, location: InjuryLocation = ex.location): CombatExchange {
   if (!ex.outcome?.hit || ex.dmg) return ex;
   const s = ex.damage;
   const rolls = Array.from({ length: Math.max(1, s.count) }, () => rollDie(s.sides));
@@ -267,8 +316,8 @@ export function rollExchangeDamage(ex: CombatExchange, location: InjuryLocation)
     total = Math.round(s.amount ?? 0);
     formula = `${total} spell damage`;
   } else {
-    total = Math.round(sum * s.mult * ex.outcome.net);
-    formula = `${s.count > 1 ? `${s.count}D${s.sides}` : `D${s.sides}`} (${sum}) × ${s.mult} × ${ex.outcome.net} won by`;
+    total = Math.round(sum * s.mult * ex.outcome.through);
+    formula = `${s.count > 1 ? `${s.count}D${s.sides}` : `D${s.sides}`} (${sum}) × ${s.mult} × ${ex.outcome.through} past armor`;
   }
   return { ...ex, dmg: { rolls, total, formula, location }, stage: 'done' };
 }
@@ -280,11 +329,13 @@ export function applyHit(c: Character, ex: CombatExchange): { character: Charact
   const before = c.hitPoints.current;
   const hp = Math.max(0, before - ex.dmg.total);
   let next: Character = { ...c, hitPoints: { ...c.hitPoints, current: hp } };
-  const parts = [`${ex.dmg.total} damage (health ${before} → ${hp})`];
+  const parts = [ex.dmg.total > 0 ? `${ex.dmg.total} damage (health ${before} → ${hp})` : 'no damage'];
   const loc = ex.dmg.location;
   if (loc && ex.kind !== 'magic' && ex.outcome) {
     const res = resolveHitVsArmor(next, ex.outcome.net, loc, false);
-    if (res.armorDegradeTarget) next = { ...next, armor: applyArmorDegrade(next, res.armorDegradeTarget) };
+    // armor that stops a hit is still worn down by it
+    const wear = res.armorDegradeTarget ?? (ex.outcome.net > 0 && res.armorValue > 0 ? findArmorDegradeTarget(next, ARMOR_SLOTS_FOR_LOCATION[loc], false) : null);
+    if (wear) next = { ...next, armor: applyArmorDegrade(next, wear) };
     if (res.injuryLevel !== 'none') {
       const inj = (next.injuries ?? {}) as Record<string, unknown>;
       const list = Array.isArray(inj[loc]) ? (inj[loc] as string[]) : [];
@@ -293,7 +344,7 @@ export function applyHit(c: Character, ex: CombatExchange): { character: Charact
     } else if (res.armorValue > 0) {
       parts.push(res.absorbed ? `armor ${res.armorValue} stopped any injury` : 'no injury');
     }
-    if (res.armorDegradeTarget) parts.push('armor worn down');
+    if (wear) parts.push('armor worn down');
   }
   if (hp === 0) parts.push('down to 0 health');
   return { character: next, note: parts.join(', ') };
@@ -351,7 +402,9 @@ export function parseExchange(raw: unknown): CombatExchange | null {
       amount: dm.amount === undefined ? undefined : num(dm.amount, 0, 100000), label: str(dm.label, 60),
     },
     defense: def ? { ...def, by: by === 'typed' || by === 'none' ? by : 'roll' } : undefined,
-    outcome: out ? { hit: !!out.hit, net: num(out.net, 0, 100), tier: TIERS.includes(out.tier as HitTierKey) ? (out.tier as HitTierKey) : undefined } : undefined,
+    outcome: out ? { hit: !!out.hit, net: num(out.net, 0, 100), armor: num(out.armor, 0, 100), through: num(out.through, 0, 100), challenge: out.challenge === undefined ? undefined : num(out.challenge, 0, 100), tier: TIERS.includes(out.tier as HitTierKey) ? (out.tier as HitTierKey) : undefined } : undefined,
+    location: INJURY_LOCATIONS.includes(r.location as InjuryLocation) ? (r.location as InjuryLocation) : DEFAULT_LOCATION, targeted: !!r.targeted,
+    difficulty: r.difficulty && typeof r.difficulty === 'object' ? { base: num((r.difficulty as Record<string, unknown>).base, 0, 20), cover: (['none', 'partial', 'heavy'] as Cover[]).includes((r.difficulty as Record<string, unknown>).cover as Cover) ? (r.difficulty as Record<string, unknown>).cover as Cover : 'none' } : undefined,
     dmg: dg ? { rolls: dice(dg.rolls), total: num(dg.total, 0, 1000000), formula: str(dg.formula, 120), location: INJURY_LOCATIONS.includes(dg.location as InjuryLocation) ? (dg.location as InjuryLocation) : undefined } : undefined,
     applied: ap ? { auto: !!ap.auto, note: str(ap.note, 200) } : undefined,
     stage,

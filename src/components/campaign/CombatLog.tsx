@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { Advantage } from '../../context/DiceRollContext';
 import type { CombatExchange, DefenseOption, RollRecord } from '../../utils/combat';
 import { hitTierLabel } from '../../utils/gunData';
-import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
-import type { InjuryLocation } from '../../types/character';
+import { INJURY_LOCATION_LABELS } from '../../types/character';
+import { COVER_INFO } from '../../utils/combat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dices, Shield, Swords, X } from 'lucide-react';
@@ -49,19 +49,19 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, onDef
   /** The defenses this screen can roll for the target (null: it is not this screen's roll). */
   defense: DefenseOption[] | null;
   canOverride: boolean; canDamage: boolean; applierName: string;
-  onDefend: (o: DefenseOption, adv: Advantage) => void; onTyped: (n: number | null) => void; onDamage: (loc: InjuryLocation) => void; onDismiss: () => void;
+  onDefend: (o: DefenseOption, adv: Advantage) => void; onTyped: (n: number | null) => void; onDamage: () => void; onDismiss: () => void;
 }) {
   const [typed, setTyped] = useState('');
-  const [loc, setLoc] = useState<InjuryLocation>('torso');
   const who = nameOf(ex.attackerId) || 'Someone', whom = nameOf(ex.targetId) || 'someone';
   const border = ex.stage === 'miss' ? 'border-border' : ex.outcome?.hit ? 'border-destructive/50' : 'border-amber-500/50';
   return (
     <div className={`rounded-md border ${border} bg-card px-2.5 py-2 space-y-1.5 text-xs`} data-exchange={ex.stage}>
       <div className="flex items-start gap-2">
         <Swords className="h-3.5 w-3.5 mt-0.5 text-muted-foreground shrink-0" />
-        <p className="flex-1 text-foreground"><span className="font-semibold">{who}</span> attacks <span className="font-semibold">{whom}</span> with {ex.attack.name} <span className="text-muted-foreground">({KIND_WORD[ex.kind]}, {ex.gap} m)</span></p>
+        <p className="flex-1 text-foreground"><span className="font-semibold">{who}</span> attacks <span className="font-semibold">{whom}</span> with {ex.attack.name} <span className="text-muted-foreground">({KIND_WORD[ex.kind]}, {ex.gap} m, {ex.targeted ? 'aimed at the ' : ''}{INJURY_LOCATION_LABELS[ex.location].toLowerCase()})</span></p>
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground" aria-label="Hide this attack" title="Hide this attack (only on your screen)"><X className="h-3.5 w-3.5" /></button>
       </div>
+      {ex.difficulty && <p className="text-muted-foreground">Difficulty to hit: <span className="font-semibold text-foreground">{ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add}</span> (range {ex.difficulty.base}{COVER_INFO[ex.difficulty.cover].add ? `, ${COVER_INFO[ex.difficulty.cover].label.toLowerCase()} +${COVER_INFO[ex.difficulty.cover].add}` : ''}){ex.stage === 'defend' ? '. The target can raise it.' : ''}</p>}
       <p className="flex items-center gap-1.5 flex-wrap"><span className="text-muted-foreground">Attack:</span> <span className="font-bold text-foreground">{ex.attack.successes} successes</span> <span className="text-muted-foreground">({ex.attack.dice}d6)</span> <DiceRow r={ex.attack} /></p>
 
       {ex.defense ? (
@@ -73,7 +73,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, onDef
         </p>
       ) : defense ? (
         <div className="space-y-1">
-          <p className="font-semibold text-amber-500">{whom} must defend: pick a roll</p>
+          <p className="font-semibold text-amber-500">{whom} must defend: {ex.kind === 'melee' ? 'roll melee against it (equal successes cancel out)' : ex.kind === 'ranged' ? 'roll Acrobatics or Intuition to raise the difficulty' : 'pick a roll'}</p>
           <DefensePicker options={defense} onRoll={onDefend} />
         </div>
       ) : (
@@ -91,28 +91,24 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, onDef
 
       {ex.outcome && (
         <p className={`font-semibold ${ex.outcome.hit ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {ex.outcome.hit
-            ? ex.outcome.tier ? `${hitTierLabel(ex.outcome.tier)}! Won by ${ex.outcome.net}.` : `Hit! Won by ${ex.outcome.net} success${ex.outcome.net === 1 ? '' : 'es'}.`
-            : `Miss. ${whom} ${ex.defense?.by === 'none' ? 'is not hurt' : 'defended'}.`}
+          {ex.kind === 'magic'
+            ? ex.outcome.hit ? 'The spell lands.' : `${whom} avoided it.`
+            : !ex.outcome.hit
+              ? ex.outcome.challenge !== undefined ? `Miss: it needed more than ${ex.outcome.challenge} success${ex.outcome.challenge === 1 ? '' : 'es'}.` : `No hit: equal or fewer successes than ${whom}'s.`
+              : `${ex.outcome.tier ? `${hitTierLabel(ex.outcome.tier)}! ` : 'Hit! '}Won by ${ex.outcome.net}${ex.outcome.challenge !== undefined ? ` over ${ex.outcome.challenge}` : ''}. ${ex.outcome.armor ? `Armor ${ex.outcome.armor}: ${ex.outcome.through > 0 ? `${ex.outcome.through} get${ex.outcome.through === 1 ? 's' : ''} through.` : 'it stops the damage but is worn down.'}` : 'No armor there.'}`}
         </p>
       )}
 
       {ex.stage === 'damage' && (canDamage ? (
         <div className="flex items-end gap-2 flex-wrap">
-          <div className="space-y-0.5">
-            <label className="text-[10px] text-muted-foreground block">Where it lands</label>
-            <select value={loc} onChange={e => setLoc(e.target.value as InjuryLocation)} className="h-7 rounded-md border border-input bg-background px-1.5 text-xs" aria-label="Hit location">
-              {INJURY_LOCATIONS.map(l => <option key={l} value={l}>{INJURY_LOCATION_LABELS[l]}</option>)}
-            </select>
-          </div>
-          <Button size="sm" variant="destructive" className="h-7 text-xs gap-1" onClick={() => onDamage(loc)}>
-            <Dices className="h-3 w-3" />Roll damage ({ex.damage.label}{ex.damage.kind === 'perSuccess' ? ` × ${ex.outcome?.net}` : ''})
+          <Button size="sm" variant="destructive" className="h-7 text-xs gap-1" onClick={onDamage}>
+            <Dices className="h-3 w-3" />Roll damage ({ex.damage.label}{ex.damage.kind === 'perSuccess' ? ` × ${ex.outcome?.through}` : ''})
           </Button>
         </div>
       ) : <p className="text-muted-foreground italic">Waiting for {who}'s damage roll...</p>)}
 
       {ex.dmg && (
-        <p className="text-foreground"><span className="font-bold text-destructive">{ex.dmg.total} damage</span>{ex.dmg.location ? ` to the ${INJURY_LOCATION_LABELS[ex.dmg.location].toLowerCase()}` : ''} <span className="text-muted-foreground">({ex.dmg.formula})</span></p>
+        <p className="text-foreground"><span className="font-bold text-destructive">{ex.dmg.total > 0 ? `${ex.dmg.total} damage` : 'No damage'}</span>{ex.dmg.location ? ` to the ${INJURY_LOCATION_LABELS[ex.dmg.location].toLowerCase()}` : ''} <span className="text-muted-foreground">({ex.dmg.formula})</span></p>
       )}
       {ex.stage === 'done' && (
         ex.applied
@@ -130,7 +126,7 @@ export default function CombatLog({ exchanges, nameOf, defenseFor, canOverride, 
   defenseFor: (ex: CombatExchange) => DefenseOption[] | null;
   canOverride: (ex: CombatExchange) => boolean; canDamage: (ex: CombatExchange) => boolean; applierName: (ex: CombatExchange) => string;
   onDefend: (ex: CombatExchange, o: DefenseOption, adv: Advantage) => void; onTyped: (ex: CombatExchange, n: number | null) => void;
-  onDamage: (ex: CombatExchange, loc: InjuryLocation) => void; onDismiss: (id: string) => void; onClear: () => void;
+  onDamage: (ex: CombatExchange) => void; onDismiss: (id: string) => void; onClear: () => void;
 }) {
   if (!exchanges.length) return null;
   return (
@@ -143,7 +139,7 @@ export default function CombatLog({ exchanges, nameOf, defenseFor, canOverride, 
       </div>
       {[...exchanges].reverse().map(ex => (
         <Entry key={ex.id} ex={ex} nameOf={nameOf} defense={ex.stage === 'defend' ? defenseFor(ex) : null} canOverride={canOverride(ex)} canDamage={canDamage(ex)}
-          applierName={applierName(ex)} onDefend={(o, a) => onDefend(ex, o, a)} onTyped={n => onTyped(ex, n)} onDamage={l => onDamage(ex, l)} onDismiss={() => onDismiss(ex.id)} />
+          applierName={applierName(ex)} onDefend={(o, a) => onDefend(ex, o, a)} onTyped={n => onTyped(ex, n)} onDamage={() => onDamage(ex)} onDismiss={() => onDismiss(ex.id)} />
       ))}
     </div>
   );

@@ -34,10 +34,9 @@ import CombatLog from '../components/campaign/CombatLog';
 import type { AttackLine } from '../components/campaign/BattleMap';
 import { BattleCombatProvider } from '../context/BattleCombatContext';
 import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
-import { defenseOptions, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
+import { armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption } from '../utils/combat';
 import type { Advantage } from '../context/DiceRollContext';
-import type { InjuryLocation } from '../types/character';
 import type { Character } from '../types/character';
 import type { GetCharactersOutputType } from '../lib/api/characters';
 import { createDefaultCharacter } from '../utils/defaults';
@@ -681,7 +680,7 @@ export default function CampaignPage() {
     const who = nameOf(s.casterId) ?? 'Someone';
     const hit = s.hitIds.map(nameOf).filter((n): n is string => !!n);
     toast(`${who} cast ${s.label}`, {
-      description: hit.length ? `${s.shape.isHealing ? `Heals ${s.amount} HP` : `${s.amount} ${s.shape.element.toLowerCase() || 'magic'} damage`} to ${hit.join(', ')}${s.shape.isHealing ? '' : ' (each can roll to defend)'}` : 'It hit nobody.',
+      description: hit.length ? `${s.shape.isHealing ? `Heals ${s.amount} HP` : `${s.amount} ${s.shape.element.toLowerCase() || 'magic'} damage`} to ${hit.join(', ')}${s.shape.isHealing || !(DODGE_ENABLED || RESIST_ENABLED) ? '' : ' (each can roll to defend)'}` : 'It hit nobody.',
       duration: 8000,
     });
   }, [showCast, user?.id]);
@@ -839,20 +838,23 @@ export default function CampaignPage() {
     const gm = !!dataRef.current?.campaign.isGM;
     const hitTokens = b.tokens.filter(t => area.hitIds.has(t.id) && t.id !== casterId);
     const names = hitTokens.map(t => tokenName(t, user?.id ?? '', gm));
-    // A damaging spell is an attack on everyone it hits: one spell attack roll, and each of them rolls a defense
-    const contested = !shape.isHealing && info.amount > 0 && (info.attackDice ?? 0) > 0 && hitTokens.length > 0;
-    const r = contested ? rollPool(info.attackDice!) : null;
+    // A damaging spell is an attack on everyone it hits (with dodge and resist switched off, it simply lands on them)
+    const contested = !shape.isHealing && info.amount > 0 && hitTokens.length > 0 && ((info.attackDice ?? 0) > 0 || !(DODGE_ENABLED || RESIST_ENABLED));
+    const r = contested ? rollPool(info.attackDice ?? 0) : null;
     if (r) {
       for (const t of hitTokens) {
-        startAttack({
-          id: newExchangeId(), at: Date.now(), senderId: '', attackerId: casterId, targetId: t.id, kind: 'magic', gap: tokenGap(me, t),
-          attack: { name: info.label, dice: info.attackDice!, rolls: r.dice, successes: r.successes, threshold: r.threshold },
-          damage: { kind: 'fixed', sides: 6, count: 1, mult: 1, amount: info.amount, label: `${info.amount} damage` }, stage: 'defend',
-        });
+        const ex: CombatExchange = {
+          id: newExchangeId(), at: Date.now(), senderId: meId, attackerId: casterId, targetId: t.id, kind: 'magic', gap: tokenGap(me, t),
+          attack: { name: info.label, dice: info.attackDice ?? 0, rolls: r.dice, successes: r.successes, threshold: r.threshold },
+          damage: { kind: 'fixed', sides: 6, count: 1, mult: 1, amount: info.amount, label: `${info.amount} damage` }, location: DEFAULT_LOCATION, stage: 'defend',
+        };
+        // dodging and resisting spells are off for now: the spell lands on everyone it hits
+        if (!DODGE_ENABLED && !RESIST_ENABLED) upsertExchange(resolveDefense(ex, { name: 'No defense roll (dodge and resist are off)', dice: 0, rolls: [], successes: 0, threshold: 4, by: 'none' }, 0), true);
+        else startAttack(ex);
       }
     }
     toast.success(`Cast ${info.label}`, {
-      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage`} to ${names.join(', ')}` : 'It hit nobody'}${r ? ` if they fail to defend (spell attack: ${r.successes} successes)` : ''}. ${info.mana}. Everyone on the map saw it.`,
+      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage`} to ${names.join(', ')}` : 'It hit nobody'}${r && (DODGE_ENABLED || RESIST_ENABLED) ? ` if they fail to defend (spell attack: ${r.successes} successes)` : ''}. ${info.mana}. Everyone on the map saw it.`,
       duration: 8000,
     });
   };
@@ -906,11 +908,11 @@ export default function CampaignPage() {
   };
   const defend = (ex: CombatExchange, o: DefenseOption, adv: Advantage) => {
     const r = rollPool(o.dice, adv, { advDice: o.advDice, guaranteed: o.guaranteed, disLvl: o.disLvl });
-    upsertExchange(resolveDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }), true);
+    upsertExchange(resolveDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }, armorAt(sheetOf(ex.targetId), ex.location)), true);
   };
   const typedDefense = (ex: CombatExchange, n: number | null) =>
-    upsertExchange(resolveDefense(ex, { name: n === null ? 'No defense' : 'Typed in', dice: 0, rolls: [], successes: n ?? 0, threshold: 4, by: n === null ? 'none' : 'typed' }), true);
-  const rollDamageFor = (ex: CombatExchange, loc: InjuryLocation) => upsertExchange(rollExchangeDamage(ex, loc), true);
+    upsertExchange(resolveDefense(ex, { name: n === null ? 'No defense' : 'Typed in', dice: 0, rolls: [], successes: n ?? 0, threshold: 4, by: n === null ? 'none' : 'typed' }, armorAt(sheetOf(ex.targetId), ex.location)), true);
+  const rollDamageFor = (ex: CombatExchange) => upsertExchange(rollExchangeDamage(ex), true);
   const applierName = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t || t.kind === 'npc' ? 'the GM' : t.owner === meId ? 'you' : 'their player'; };
   const shownExchanges = exchanges.filter(e => !hiddenEx.current.has(e.id));
   const dismissExchange = (id: string) => { hiddenEx.current.add(id); setExchanges(l => [...l]); };
