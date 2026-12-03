@@ -4,7 +4,7 @@ import RollButton from '../dice/RollButton';
 import { Button } from '@/components/ui/button';
 import { Dices } from 'lucide-react';
 import { useDiceRoll } from '../../context/DiceRollContext';
-import { useCombat } from '../../context/CombatContext';
+import { useCombat, useMultiTargetPenalty } from '../../context/CombatContext';
 import OpponentCounter from './OpponentCounter';
 import {
   getSwordProfDef, getSwordBonusTotals, getSwordBonusDice, getExtraOpponentsCounted, MAX_SWORD_PROF_LEVEL,
@@ -30,7 +30,9 @@ export default function SwordAttackRow({ weapon, prof, profDice, weaponMod, grip
   const [flanked, setFlanked] = useState(false);
 
   const bonus = getSwordBonusDice(totals, { twoHanded: grip === '2h', opponents });
-  const total = profDice + weaponMod + bonus;
+  // the multi-target rule (Opponents counter); a Greatsword's first added target is free
+  const multiPenalty = useMultiTargetPenalty(def?.key === 'greatsword' ? 1 : 0);
+  const total = Math.max(0, profDice + weaponMod + bonus - multiPenalty);
   const advLevels = flanked ? totals.flankedAdvantage : 0;
   const countedOpponents = getExtraOpponentsCounted(totals, opponents);
 

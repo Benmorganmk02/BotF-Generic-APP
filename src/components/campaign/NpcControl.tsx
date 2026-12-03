@@ -209,7 +209,11 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
     <CharacterProvider character={char} setCharacter={setCharacter}>
     <DiceRollProvider>
     <CombatProvider onTurnStart={onTurnStart}>
-    <TurnStarter id={npc.id} signal={turnSignal} />
+    <TurnStarter id={npc.id} signal={turnSignal} onStart={() => {
+      // its declaration opens the tab it needs: Attack for an attack, Magic for a spell
+      const d = combat?.declared(npc.id);
+      if (d?.kind === 'attack' && combat?.battle?.active) setTab('attack'); else if (d?.kind === 'spell') setTab('magic');
+    }} />
     {/* Out of sight when it is not the active character: the providers above stay, so its turns and combat state carry on */}
     {!hidden && <div className={`rounded-xl border ${accent === 'player' ? 'border-primary/40' : 'border-amber-500/30'} bg-card p-3 space-y-3`}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -286,13 +290,14 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
 
 /** Starts the character's turn (or its combat) when the turn order reaches its Act step. Each step is handled once, even
  * across reloads, so reopening the page does not take a second turn. */
-function TurnStarter({ id, signal }: { id: string; signal?: string }) {
+function TurnStarter({ id, signal, onStart }: { id: string; signal?: string; onStart?: () => void }) {
   const { inCombat, startCombat, newTurn } = useCombat();
   const [handled, setHandled] = usePersistedState(`botv_turn_signal:${id}`, '', 7 * 24 * 60 * 60 * 1000);
   useEffect(() => {
     if (!signal || signal === handled) return;
     setHandled(signal);
     if (inCombat) newTurn(); else startCombat();
+    onStart?.();
   }, [signal]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

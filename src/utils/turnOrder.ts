@@ -6,6 +6,23 @@ import type { BattleState, BattleToken } from './battle';
 
 export type TurnPhase = 'declare' | 'act';
 export interface Initiative { /** The initiative number (rolled successes, or typed in by the GM). */ v: number; /** Breaks a tie (higher goes first); random when rolled. */ tb: number }
+/** What a character says it will do this round, in the Declare phase. */
+export type DeclKind = 'attack' | 'spell' | 'move' | 'defend' | 'other';
+export const DECL_KINDS: { key: DeclKind; label: string }[] = [
+  { key: 'attack', label: 'Attack' }, { key: 'spell', label: 'Cast a spell' }, { key: 'move', label: 'Move' }, { key: 'defend', label: 'Defend / hold' }, { key: 'other', label: 'Something else' },
+];
+export interface Declaration {
+  kind: DeclKind;
+  /** For an attack: the attack's key on the character (its weapon) and its name. */
+  attack?: string; attackName?: string;
+  /** Who it is aimed at (token ids). Several targets on an attack bring in the multi-target rule. */
+  targets: string[];
+  /** Anything else, in the player's words. */
+  note: string;
+  at: number;
+}
+export const MAX_NOTE = 200;
+
 export interface TurnState {
   round: number;
   phase: TurnPhase;
@@ -13,6 +30,8 @@ export interface TurnState {
   currentId?: string;
   /** Initiative per token id. A token on the map without one is not in the order yet. */
   init: Record<string, Initiative>;
+  /** This round's declarations, by token id. Cleared when a new round starts. */
+  decl?: Record<string, Declaration>;
 }
 
 /** Everyone in the order, highest initiative first (the Act order). */
@@ -47,7 +66,7 @@ export function nextStep(b: BattleState): BattleState {
   if (i >= 0 && i < order.length - 1) return { ...b, turns: { ...t, currentId: order[i + 1].id } };
   if (t.phase === 'declare') return { ...b, turns: { ...t, phase: 'act', currentId: phaseOrder(b, 'act')[0]?.id } };
   const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0 })) };
-  return { ...fresh, turns: { ...t, round: t.round + 1, phase: 'declare', currentId: phaseOrder(b, 'declare')[0]?.id } };
+  return { ...fresh, turns: { ...t, round: t.round + 1, phase: 'declare', currentId: phaseOrder(b, 'declare')[0]?.id, decl: {} } };
 }
 
 /** Goes back one step (the GM pressed Next by mistake). Does not go back past the start of the round. */
@@ -78,6 +97,29 @@ export function dropFromOrder(b: BattleState, id: string): BattleState {
 export const actSignal = (b: BattleState | null, id: string): string | undefined =>
   b?.turns && b.turns.phase === 'act' && b.turns.currentId === id ? `${b.startedAt ?? ''}:${b.turns.round}` : undefined;
 
+/** Records a character's declaration. If it was that character's step to declare, the order moves on to the next one. */
+export function declare(b: BattleState, id: string, d: Declaration): BattleState {
+  const t = b.turns;
+  if (!t) return b;
+  const next: BattleState = { ...b, turns: { ...t, decl: { ...(t.decl ?? {}), [id]: d } } };
+  return t.phase === 'declare' && t.currentId === id ? nextStep(next) : next;
+}
+
+/** Reads a declaration sent over the network, or stored. */
+export function parseDeclaration(raw: unknown): Declaration | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const d = raw as Partial<Declaration>;
+  if (!DECL_KINDS.some(k => k.key === d.kind)) return undefined;
+  return {
+    kind: d.kind as DeclKind,
+    attack: typeof d.attack === 'string' ? d.attack.slice(0, 80) : undefined,
+    attackName: typeof d.attackName === 'string' ? d.attackName.slice(0, 80) : undefined,
+    targets: Array.isArray(d.targets) ? d.targets.filter((x): x is string => typeof x === 'string').slice(0, 30) : [],
+    note: typeof d.note === 'string' ? d.note.slice(0, MAX_NOTE) : '',
+    at: typeof d.at === 'number' ? d.at : Date.now(),
+  };
+}
+
 export function parseTurns(raw: unknown): TurnState | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const t = raw as Partial<TurnState>;
@@ -87,5 +129,7 @@ export function parseTurns(raw: unknown): TurnState | undefined {
     const x = v as Partial<Initiative>;
     if (x && typeof x.v === 'number') init[id] = { v: x.v, tb: typeof x.tb === 'number' ? x.tb : 0 };
   }
-  return { round: Math.max(1, Math.floor(t.round)), phase: t.phase, currentId: typeof t.currentId === 'string' ? t.currentId : undefined, init };
+  const decl: Record<string, Declaration> = {};
+  if (t.decl && typeof t.decl === 'object') for (const [id, v] of Object.entries(t.decl as Record<string, unknown>)) { const d = parseDeclaration(v); if (d) decl[id] = d; }
+  return { round: Math.max(1, Math.floor(t.round)), phase: t.phase, currentId: typeof t.currentId === 'string' ? t.currentId : undefined, init, decl };
 }

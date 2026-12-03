@@ -8,6 +8,8 @@ import { parseSpellCast } from '../../utils/battleSpell';
 import type { SpellCast } from '../../utils/battleSpell';
 import { parseExchange } from '../../utils/combat';
 import type { CombatExchange } from '../../utils/combat';
+import { parseDeclaration } from '../../utils/turnOrder';
+import type { Declaration } from '../../utils/turnOrder';
 import type { CharacterVisibility } from '../../utils/visibility';
 
 const TYPE_TO_DB: Record<string, 'Normal' | 'GM/NPC'> = {
@@ -555,7 +557,10 @@ export function subscribeToCampaign(campaignId: string, onChange: () => void): (
 export interface MapPing { id: string; x: number; y: number; senderId: string; name: string; gm: boolean }
 
 /** Pings travel over a Realtime broadcast channel (nothing is saved). `send` shows nothing locally; the caller shows its own. */
-export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; close: () => void } {
+/** A declaration in the turn order, sent by the screen that runs the character (the GM saves it into the battle). */
+export interface DeclareMessage { charId: string; senderId: string; decl: Declaration }
+
+export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; close: () => void } {
   const channel: RealtimeChannel = supabase
     .channel(`campaign-ping:${campaignId}`)
     .on('broadcast', { event: 'ping' }, (msg: { payload?: Partial<MapPing> }) => {
@@ -573,11 +578,18 @@ export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void
       const x = parseExchange(msg?.payload);
       if (x) onCombat?.(x);
     })
+    // A declaration in the turn order (players cannot write the battle; the GM's screen saves it)
+    .on('broadcast', { event: 'declare' }, (msg: { payload?: Partial<DeclareMessage> }) => {
+      const p = msg?.payload;
+      const decl = parseDeclaration(p?.decl);
+      if (p && typeof p.charId === 'string' && decl) onDeclare?.({ charId: p.charId, senderId: String(p.senderId ?? ''), decl });
+    })
     .subscribe();
   return {
     send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); },
     sendSpell: s => { void channel.send({ type: 'broadcast', event: 'spell', payload: s }); },
     sendCombat: x => { void channel.send({ type: 'broadcast', event: 'combat', payload: x }); },
+    sendDeclare: m => { void channel.send({ type: 'broadcast', event: 'declare', payload: m }); },
     close: () => { supabase.removeChannel(channel); },
   };
 }

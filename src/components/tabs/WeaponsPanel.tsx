@@ -30,6 +30,8 @@ import {
 import RollButton from '../dice/RollButton';
 import DamageRollButton from '../dice/DamageRollButton';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { useMultiTargetPenalty } from '../../context/CombatContext';
+import { weaponFreeTargets } from '../../utils/multiTarget';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function weaponSummaryLine(w: Weapon): string {
@@ -70,7 +72,9 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
   const weaponMod = weapon.attackModOverride != null
     ? weapon.attackModOverride
     : getWeaponModifier(weapon.swordProfKey ? 'martial' : weapon.classification, grip, weapon.weight);
-  const totalAttackDice = profDice + weaponMod;
+  // the multi-target rule (Opponents counter)
+  const multiPenalty = useMultiTargetPenalty(weaponFreeTargets(c, weapon));
+  const totalAttackDice = Math.max(0, profDice + weaponMod - multiPenalty);
   const validHeads = weapon.heads.filter(h => h.category && h.subType);
 
   const toggleGrip = (g: '1h' | '2h') => {

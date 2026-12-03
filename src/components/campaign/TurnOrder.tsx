@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import type { BattleState } from '../../utils/battle';
-import type { Initiative } from '../../utils/turnOrder';
-import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder } from '../../utils/turnOrder';
+import type { Declaration, DeclKind, Initiative } from '../../utils/turnOrder';
+import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder, DECL_KINDS, MAX_NOTE } from '../../utils/turnOrder';
+import { multiTargetNote } from '../../utils/combat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ChevronLeft, ChevronRight, Dices, ListOrdered, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'lucide-react';
 
 /** The turn order of the running combat. Each round: everyone declares, lowest initiative first, then everyone acts,
  * highest initiative first. The GM rolls initiative and moves it on; everyone sees whose step it is. */
-export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor }: {
+export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor }: {
   battle: BattleState; isGM: boolean;
   /** Token ids this screen runs (the GM's NPCs, or a player's own characters): highlighted as "you". */
   mine: ReadonlySet<string>;
@@ -16,6 +17,10 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   onChange: (next: BattleState) => void;
   /** Rolls initiative for these characters. */
   rollFor: (ids: string[]) => Record<string, Initiative>;
+  /** Saves a declaration (the GM's screen keeps it in the battle). */
+  onDeclare: (charId: string, d: Declaration) => void;
+  /** The attacks a character can declare (its weapons). */
+  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number }[];
 }) {
   const t = battle.turns;
   const missing = missingInitiative(battle);
@@ -27,6 +32,15 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
     setEditing(e => ({ ...e, [id]: raw }));
     const v = Number(raw);
     if (raw.trim() !== '' && Number.isFinite(v)) onChange(setInitiative(battle, { [id]: { v, tb: t?.init[id]?.tb ?? 0 } }));
+  };
+  const decl = t?.decl ?? {};
+  const current = t?.currentId ? battle.tokens.find(k => k.id === t.currentId) : undefined;
+  // whoever runs the character whose step it is declares for it (the GM can declare for anyone, for a missing player)
+  const canDeclare = !!(t && t.phase === 'declare' && current && (mine.has(current.id) || isGM));
+  const describe = (d: Declaration) => {
+    const kind = DECL_KINDS.find(k => k.key === d.kind)?.label ?? d.kind;
+    const who = d.targets.map(nameOf).filter(Boolean).join(', ');
+    return `${kind}${d.kind === 'attack' && d.attackName ? ` with ${d.attackName}` : ''}${who ? ` → ${who}` : ''}${d.note ? ` · "${d.note}"` : ''}`;
   };
   const nextLabel = !t || !order.length ? 'Next' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Next round';
 
@@ -72,7 +86,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
             const cur = i === at, done = at >= 0 && i < at, you = mine.has(k.id);
             const init = t.init[k.id];
             return (
-              <li key={k.id} className={`flex items-center gap-2 rounded-md border px-2 py-1 text-xs
+              <li key={k.id} className={`flex items-center flex-wrap gap-x-2 gap-y-0.5 rounded-md border px-2 py-1 text-xs
                 ${cur ? (t.phase === 'declare' ? 'border-amber-500/70 bg-amber-500/10' : 'border-emerald-500/70 bg-emerald-500/10') : 'border-border'} ${done ? 'opacity-50' : ''}`}
                 aria-current={cur ? 'step' : undefined}>
                 <span className="w-4 text-right text-muted-foreground tabular-nums shrink-0">{i + 1}</span>
@@ -91,14 +105,71 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                   <button className="text-muted-foreground hover:text-destructive shrink-0 p-0.5" onClick={() => onChange(dropFromOrder(battle, k.id))}
                     aria-label={`Take ${nameOf(k.id)} out of the turn order`} title="Take out of the turn order (stays on the map)"><X className="h-3.5 w-3.5" /></button>
                 )}
+                {decl[k.id] && <span className="basis-full pl-6 text-[11px] text-muted-foreground break-words">{describe(decl[k.id])}</span>}
               </li>
             );
           })}
         </ol>
       )}
+      {canDeclare && current && (
+        <DeclareForm key={`${t!.round}:${current.id}`} name={nameOf(current.id)} selfId={current.id} tokens={battle.tokens.filter(k => k.id !== current.id)}
+          nameOf={nameOf} attacks={attacksFor(current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
+      )}
       {t && order.length > 0 && missing.length > 0 && (
         <p className="text-[11px] text-muted-foreground">Not in the order yet: {missing.map(k => nameOf(k.id)).join(', ')}.</p>
       )}
+    </div>
+  );
+}
+
+/** The declaration for the character whose step it is: what it will do, at whom, and a note. */
+function DeclareForm({ name, tokens, nameOf, attacks, gmForPlayer, onDeclare }: {
+  name: string; selfId: string; tokens: BattleState['tokens']; nameOf: (id: string) => string;
+  attacks: { key: string; name: string; freeTargets: number }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
+}) {
+  const [kind, setKind] = useState<DeclKind>('attack');
+  const [attack, setAttack] = useState(attacks[0]?.key ?? '');
+  const [targets, setTargets] = useState<string[]>([]);
+  const [note, setNote] = useState('');
+  const chosen = attacks.find(a => a.key === attack);
+  const aims = kind === 'attack' || kind === 'spell';
+  const toggle = (id: string) => setTargets(l => (l.includes(id) ? l.filter(k => k !== id) : [...l, id]));
+  const submit = () => onDeclare({
+    kind, attack: kind === 'attack' ? chosen?.key : undefined, attackName: kind === 'attack' ? chosen?.name : undefined,
+    targets: aims ? targets : [], note: note.trim().slice(0, MAX_NOTE), at: Date.now(),
+  });
+  return (
+    <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-2 space-y-2">
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Megaphone className="h-3.5 w-3.5 text-amber-400" />{name}: declare what you will do
+        {gmForPlayer && <span className="font-normal text-muted-foreground">(you are declaring for the player)</span>}</p>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Action">
+        {DECL_KINDS.map(k => (
+          <Button key={k.key} size="sm" role="radio" aria-checked={kind === k.key} variant={kind === k.key ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setKind(k.key)}>{k.label}</Button>
+        ))}
+      </div>
+      {kind === 'attack' && attacks.length > 0 && (
+        <select value={attack} onChange={e => setAttack(e.target.value)} aria-label="Weapon" className="h-7 w-full sm:w-auto max-w-full rounded-md border border-input bg-background px-1.5 text-xs">
+          {attacks.map(a => <option key={a.key} value={a.key}>{a.name}</option>)}
+        </select>
+      )}
+      {aims && (
+        <div className="space-y-1">
+          <p className="text-[11px] text-muted-foreground">{kind === 'attack' ? 'Target (pick several to attack them all with one roll):' : 'Aimed at:'}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {tokens.map(k => (
+              <Button key={k.id} size="sm" variant={targets.includes(k.id) ? 'default' : 'outline'} aria-pressed={targets.includes(k.id)} className="h-7 text-xs max-w-[11rem]" onClick={() => toggle(k.id)}>
+                <span className="truncate">{nameOf(k.id)}</span>
+              </Button>
+            ))}
+          </div>
+          {kind === 'attack' && targets.length > 1 && <p className="text-[11px] text-amber-400">{multiTargetNote(targets.length, chosen?.freeTargets ?? 0)}</p>}
+        </div>
+      )}
+      <Input value={note} maxLength={MAX_NOTE} onChange={e => setNote(e.target.value)} placeholder="Anything else (optional): flank left, guard the door..." className="h-8 text-xs" aria-label="Declaration note" />
+      <div className="flex items-center gap-2 flex-wrap">
+        <Button size="sm" className="h-8 gap-1" onClick={submit} disabled={aims && kind === 'attack' && !targets.length}><Megaphone className="h-3.5 w-3.5" />Declare</Button>
+        <span className="text-[11px] text-muted-foreground">Everyone sees it. Characters with higher initiative declare after you and can react.</span>
+      </div>
     </div>
   );
 }

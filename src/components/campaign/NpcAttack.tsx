@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useChar } from '../../context/CharacterContext';
 import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, COVER_INFO, DEFAULT_LOCATION } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, COVER_INFO, DEFAULT_LOCATION, multiTargetPenalty, multiTargetNote } from '../../utils/combat';
 import type { CombatExchange, Cover } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
 import type { InjuryLocation } from '../../types/character';
@@ -21,7 +21,7 @@ const ADV: { key: Advantage; label: string }[] = [
  * roll. The target's screen is asked for a defense roll; the result and the damage roll show under the map. */
 export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void }) {
   const { character: c, setCharacter } = useChar();
-  const { opponents, inCombat, actionsLeft, spendAction } = useCombat();
+  const { opponents, setOpponents, inCombat, actionsLeft, spendAction, noMultiPenalty: noPenalty, setNoMultiPenalty: setNoPenalty } = useCombat();
   const link = useBattleCombat();
   const myId = c.cloudId ?? c.id;
   const battle = link?.battle ?? null;
@@ -35,16 +35,31 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   const [cover, setCover] = useState<Cover>('none');
   const chosen = options.find(o => o.key === key) ?? null;
   const targeting = link?.targeting?.attackerId === myId ? link.targeting : null;
-  const targetId = targeting?.targetId;
+  const targetIds = targeting?.targetIds ?? [];
+  // The multi-target rule: -2 attack dice for the first added target, -1 for each after (unless a weapon or ability says otherwise)
+  // The opponent counter (a Greatsword's dice per extra opponent) follows the number of targets picked here
+  useEffect(() => { if (targeting && targetIds.length !== opponents) setOpponents(Math.max(1, targetIds.length)); }, [targetIds.length, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While an attack is chosen here, the map shows its reach around this character
   const range = chosen?.range;
   const label = chosen?.name;
   useEffect(() => {
     if (!link || !onMap || range === undefined) return;
-    link.setTargeting({ attackerId: myId, range, label, targetId: link.targeting?.attackerId === myId ? link.targeting.targetId : undefined });
+    link.setTargeting({ attackerId: myId, range, label, targetIds: link.targeting?.attackerId === myId ? link.targeting.targetIds : [] });
   }, [range, label, onMap, myId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => link?.clearTargeting(myId), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When this character's turn to act comes and it declared an attack, the declared weapon and targets are picked here
+  const decl = link?.declared(myId);
+  const usedDecl = useRef<number>(0);
+  useEffect(() => {
+    if (!link || !onMap || !decl || decl.kind !== 'attack' || usedDecl.current === decl.at || !link.actingNow(myId)) return;
+    usedDecl.current = decl.at;
+    const o = decl.attack ? options.find(x => x.key === decl.attack) : undefined;
+    if (o) setKey(o.key);
+    const ids = decl.targets.filter(id => battle!.tokens.some(t => t.id === id));
+    link.setTargeting({ attackerId: myId, range: (o ?? chosen)?.range ?? 0, label: (o ?? chosen)?.name, targetIds: ids });
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!link) return null;
   if (!onMap) {
@@ -52,11 +67,16 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   }
 
   const targets = chosen ? targetsInReach(battle!, myId, chosen.range) : [];
-  const target = targets.find(t => t.token.id === targetId);
-  const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetId: id });
+  const picked = targetIds.map(id => targets.find(t => t.token.id === id)).filter((t): t is NonNullable<typeof t> => !!t);
+  const target = picked[0];
+  const outOfReach = picked.find(t => !t.inRange);
+  // a tap adds a target, or takes it off again: several targets are one attack roll against all of them
+  const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : [...targetIds, id] });
+  const penalty = chosen ? multiTargetPenalty(picked.length, chosen.freeTargets ?? 0, noPenalty) : 0;
+  const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
   const noAction = inCombat && actionsLeft <= 0;
-  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : chosen.dice <= 0 ? 'No dice to roll'
-    : !target ? 'Pick a target' : !target.inRange ? `Out of reach (${target.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn' : '';
+  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : dice <= 0 ? 'No dice to roll'
+    : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn' : '';
 
   const difficulty = chosen?.kind === 'ranged' && target ? rangeDifficulty(target.gap, chosen.range) : null;
 
@@ -67,15 +87,20 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
       const gid = chosen.gunId;
       setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(x => (x.id === gid ? { ...x, rounds: Math.max(0, getRoundsLeft(x) - 1) } : x)) }));
     }
-    const r = rollPool(chosen.dice, adv);
-    const ex: CombatExchange = {
-      id: newExchangeId(), at: Date.now(), senderId: '', attackerId: myId, targetId: target.token.id, kind: chosen.kind, gap: target.gap,
-      attack: { name: chosen.name, dice: chosen.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
-      damage: chosen.damage, stage: 'defend',
-      location: targeted ? loc : DEFAULT_LOCATION, targeted,
-      ...(difficulty !== null ? { difficulty: { base: difficulty, cover } } : {}),
-    };
-    link.attack(ex);
+    // one roll against every target; each target defends against it on its own
+    const r = rollPool(dice, adv);
+    const name = picked.length > 1 ? `${chosen.name} (${picked.length} targets${penalty ? `, -${penalty}` : ''})` : chosen.name;
+    for (const t of picked) {
+      const diff = chosen.kind === 'ranged' ? rangeDifficulty(t.gap, chosen.range) : null;
+      const ex: CombatExchange = {
+        id: newExchangeId(), at: Date.now(), senderId: '', attackerId: myId, targetId: t.token.id, kind: chosen.kind, gap: t.gap,
+        attack: { name, dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
+        damage: chosen.damage, stage: 'defend',
+        location: targeted ? loc : DEFAULT_LOCATION, targeted,
+        ...(diff !== null ? { difficulty: { base: diff, cover } } : {}),
+      };
+      link.attack(ex);
+    }
   };
 
   return (
@@ -104,16 +129,24 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
 
       {chosen && (
         <div className="space-y-1">
-          <p className="flex items-center gap-1 text-xs font-semibold text-muted-foreground"><Crosshair className="h-3.5 w-3.5" />Target <span className="font-normal">(or tap a token on the map)</span></p>
+          <p className="flex items-center gap-1 text-xs font-semibold text-muted-foreground"><Crosshair className="h-3.5 w-3.5" />Targets <span className="font-normal">(or tap tokens on the map; pick several to attack them all with one roll)</span></p>
           {targets.length === 0 ? <p className="text-xs text-muted-foreground italic">Nobody else is on the map.</p> : (
             <div className="flex flex-wrap gap-1.5">
               {targets.map(t => (
-                <Button key={t.token.id} size="sm" variant={t.token.id === targetId ? 'default' : 'outline'} disabled={!t.inRange}
+                <Button key={t.token.id} size="sm" variant={targetIds.includes(t.token.id) ? 'default' : 'outline'} disabled={!t.inRange && !targetIds.includes(t.token.id)} aria-pressed={targetIds.includes(t.token.id)}
                   className={`h-7 text-xs gap-1 ${t.enemy ? '' : 'border-dashed'}`} onClick={() => pick(t.token.id)}
                   title={t.inRange ? `${t.gap} m away` : `${t.gap} m away: out of reach`}>
                   {link.nameOf(t.token.id)}<span className={t.inRange ? 'opacity-70' : ''}>{t.gap} m</span>{!t.enemy && <span className="opacity-70">(ally)</span>}
                 </Button>
               ))}
+            </div>
+          )}
+          {picked.length > 1 && (
+            <div className="flex items-center gap-2 flex-wrap text-[11px]">
+              <span className={penalty ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{multiTargetNote(picked.length, chosen.freeTargets ?? 0, noPenalty)}</span>
+              <label className="flex items-center gap-1 cursor-pointer text-muted-foreground" title="Tick this when a weapon or ability removes the multi-target penalty">
+                <input type="checkbox" className="h-3 w-3 accent-primary" checked={noPenalty} onChange={e => setNoPenalty(e.target.checked)} />A weapon or ability removes the penalty
+              </label>
             </div>
           )}
         </div>
@@ -125,7 +158,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
             {(Object.keys(COVER_INFO) as Cover[]).map(k => <option key={k} value={k}>{COVER_INFO[k].label}{COVER_INFO[k].add ? ` (+${COVER_INFO[k].add})` : ''}</option>)}
           </select>
           {difficulty !== null && (
-            <span className="text-muted-foreground">Difficulty to hit <span className="font-bold text-foreground">{difficulty + COVER_INFO[cover].add}</span> ({difficulty} for {target!.gap} m of {chosen.range} m{COVER_INFO[cover].add ? `, +${COVER_INFO[cover].add} cover` : ''}). The target can raise it with Acrobatics or Intuition.</span>
+            <span className="text-muted-foreground">Difficulty to hit{picked.length > 1 ? ` ${link.nameOf(target!.token.id)}` : ''} <span className="font-bold text-foreground">{difficulty + COVER_INFO[cover].add}</span> ({difficulty} for {target!.gap} m of {chosen.range} m{COVER_INFO[cover].add ? `, +${COVER_INFO[cover].add} cover` : ''}). The target can raise it with Acrobatics or Intuition.</span>
           )}
         </div>
       )}
@@ -149,7 +182,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
           ))}
         </div>
         <Button size="sm" className="h-8 gap-1" disabled={!!why} onClick={roll}>
-          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${link.nameOf(target.token.id)}` : ''}{chosen ? ` (${chosen.dice}d6)` : ''}
+          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${dice}d6)` : ''}
         </Button>
         {why && <span className="text-[11px] text-muted-foreground">{why}</span>}
       </div>

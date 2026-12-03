@@ -8,7 +8,7 @@ import {
   setCampaignCharacterVisibility, getVisibleCampaignCharacters, setCampaignCharacterNpc, duplicateCampaignCharacter, MAX_COPIES,
   getBattle, saveBattle, subscribeToCampaign, moveMyBattleToken, resetMyBattleMovement, openPingChannel,
 } from '../lib/api/social';
-import type { MapPing } from '../lib/api/social';
+import type { MapPing, DeclareMessage } from '../lib/api/social';
 import type { GetCampaignCharactersOutputType, GetFriendRequestsOutputType, VisibleCampaignCharacter } from '../lib/api/social';
 import { VISIBILITY_LEVELS, visibilityLabel } from '../utils/visibility';
 import type { CharacterVisibility } from '../utils/visibility';
@@ -19,8 +19,8 @@ import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
 import TurnOrder from '../components/campaign/TurnOrder';
-import { actSignal } from '../utils/turnOrder';
-import type { Initiative } from '../utils/turnOrder';
+import { actSignal, declare } from '../utils/turnOrder';
+import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
 import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED } from '../utils/battle';
 import type { Drawing, MapEffect } from '../utils/battle';
@@ -38,7 +38,7 @@ import CombatLog from '../components/campaign/CombatLog';
 import type { AttackLine } from '../components/campaign/BattleMap';
 import { BattleCombatProvider } from '../context/BattleCombatContext';
 import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
-import { armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
+import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption } from '../utils/combat';
 import type { Advantage } from '../context/DiceRollContext';
 import type { Character } from '../types/character';
@@ -580,7 +580,7 @@ export default function CampaignPage() {
   const lastWrite = useRef(0);
   // Pings on the map: shown for a few seconds, never saved
   const [pings, setPings] = useState<MapPing[]>([]);
-  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; close: () => void } | null>(null);
+  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; close: () => void } | null>(null);
   // Combat on the map: the attacks going on (shared live, never saved), the character cards open on this screen (their
   // sheets defend and take hits), and the attack being aimed here
   const [exchanges, setExchanges] = useState<CombatExchange[]>([]);
@@ -691,12 +691,14 @@ export default function CampaignPage() {
   }, [showCast, user?.id]);
   const onRemoteCombat = useRef<(x: CombatExchange) => void>(() => {});
   const onCombatMsg = useCallback((x: CombatExchange) => onRemoteCombat.current(x), []);
+  const onRemoteDeclare = useRef<(m: DeclareMessage) => void>(() => {});
+  const onDeclareMsg = useCallback((m: DeclareMessage) => onRemoteDeclare.current(m), []);
   useEffect(() => {
     if (!campaignId || !data) return;
-    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg);
+    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg);
     pingChannel.current = channel;
     return () => { channel.close(); pingChannel.current = null; };
-  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg]);
+  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg]);
 
   // Live, like the duels, for the GM and the players: the campaign row is pushed over Realtime, so combat starting and
   // every token move shows up as it happens. A slow refresh stays as a safety net if the connection drops. While this
@@ -921,6 +923,24 @@ export default function CampaignPage() {
   const applierName = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t || t.kind === 'npc' ? 'the GM' : t.owner === meId ? 'you' : 'their player'; };
   const shownExchanges = exchanges.filter(e => !hiddenEx.current.has(e.id));
   const dismissExchange = (id: string) => { hiddenEx.current.add(id); setExchanges(l => [...l]); };
+  // Turn order declarations: the GM saves them into the battle; a player's go to the GM's screen over Realtime
+  const sendDeclaration = (charId: string, d: Declaration) => {
+    const cur = battleRef.current;
+    if (!cur?.turns) return;
+    if (amGM()) { updateBattle(declare(cur, charId, d)); return; }
+    applyBattle(prev => (prev ? declare(prev, charId, d) : prev));
+    lastWrite.current = Date.now();
+    pingChannel.current?.sendDeclare({ charId, senderId: meId, decl: d });
+  };
+  onRemoteDeclare.current = (m: DeclareMessage) => {
+    const cur = battleRef.current;
+    if (!amGM() || !cur?.turns) return;
+    // only the player who runs that character can declare for it
+    const row = dataRef.current?.characters.find(c => c.id === m.charId);
+    if (!row || row.playerId !== m.senderId) return;
+    updateBattle(declare(cur, m.charId, m.decl));
+  };
+  const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0 })) : []; };
   const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); };
 
   // The GM's drawing: the stroke so far, sent on as it grows
@@ -1097,11 +1117,11 @@ export default function CampaignPage() {
   const aimingAttack = mapOpen && targeting && battle!.tokens.some(t => t.id === targeting.attackerId) ? targeting : null;
   const reach = aimingAttack ? targetsInReach(battle!, aimingAttack.attackerId, aimingAttack.range) : [];
   const mapTargeting = aimingAttack ? { ...aimingAttack, inRange: new Set(reach.filter(r => r.inRange).map(r => r.token.id)) } : null;
-  const aimedAt = aimingAttack?.targetId ? reach.find(r => r.token.id === aimingAttack.targetId) : undefined;
+  const aimedAt = aimingAttack ? aimingAttack.targetIds.map(id => reach.find(r => r.token.id === id)).filter((r): r is NonNullable<typeof r> => !!r) : [];
   const combatNote = aimingAttack ? (
     <>
       <span className="font-semibold">{nameOf(aimingAttack.attackerId)}</span> is aiming {aimingAttack.label ?? 'an attack'} (reach {aimingAttack.range} m, the yellow box).{' '}
-      {aimedAt ? <>Target: <span className="font-semibold">{nameOf(aimedAt.token.id)}</span>, {aimedAt.gap} m{aimedAt.inRange ? '.' : <span className="text-destructive font-semibold"> (out of reach)</span>}</> : 'Tap a token to target it.'}
+      {aimedAt.length ? <>Target{aimedAt.length > 1 ? 's' : ''}: {aimedAt.map((r, i) => <span key={r.token.id}>{i ? ', ' : ''}<span className="font-semibold">{nameOf(r.token.id)}</span> {r.gap} m{!r.inRange && <span className="text-destructive font-semibold"> (out of reach)</span>}</span>)}. Tap more tokens to attack several at once.</> : 'Tap a token to target it.'}
       <span className="text-muted-foreground"> Roll it from the Attack tab of {nameOf(aimingAttack.attackerId)} below.</span>
     </>
   ) : null;
@@ -1110,8 +1130,11 @@ export default function CampaignPage() {
     .map(e => ({ key: e.id, from: e.attackerId, to: e.targetId, state: e.stage === 'defend' ? 'pending' : e.outcome?.hit ? 'hit' : 'miss' }));
   const combatLink: BattleCombatLink = {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
+    declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
+    actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
   };
-  const pickTarget = (id: string) => setTargeting(t => (t && t.attackerId !== id ? { ...t, targetId: id } : t));
+  // a tap on a token adds it to the attack's targets, or takes it off again
+  const pickTarget = (id: string) => setTargeting(t => (t && t.attackerId !== id ? { ...t, targetIds: t.targetIds.includes(id) ? t.targetIds.filter(k => k !== id) : [...t.targetIds, id] } : t));
 
   return (
     <div className="min-h-screen bg-background">
@@ -1191,7 +1214,7 @@ export default function CampaignPage() {
 
         {/* The turn order of the running combat: declare lowest first, act highest first */}
         {battle?.active && battle.combat !== false && (
-          <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} />
+          <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor} />
         )}
 
         {/* The active character: one set of controls (health, stamina, mana, turns, attacks) for the character picked

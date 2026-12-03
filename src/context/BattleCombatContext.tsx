@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { BattleState } from '../utils/battle';
 import type { Character } from '../types/character';
 import type { CombatExchange } from '../utils/combat';
+import type { Declaration } from '../utils/turnOrder';
 
 /** A character card that is open on this screen: the campaign page reads its live sheet (for a defense roll) and hands
  * it a finished attack to take. */
@@ -12,7 +13,8 @@ export interface CombatSheet {
 }
 
 /** What a character is aiming an attack at on this screen: shown on the map as its reach and the targets in it. */
-export interface CombatTargeting { attackerId: string; range: number; targetId?: string; /** The attack's name. */ label?: string }
+/** Several targets mean one attack roll against all of them (the multi-target rule takes dice off it). */
+export interface CombatTargeting { attackerId: string; range: number; targetIds: string[]; /** The attack's name. */ label?: string }
 
 /** The link between the campaign page's battle map and the Attack tabs on its character cards. */
 export interface BattleCombatLink {
@@ -25,6 +27,10 @@ export interface BattleCombatLink {
   clearTargeting: (attackerId: string) => void;
   /** Makes the attack: shown here at once and sent to everyone; the target's screen is asked for a defense. */
   attack: (ex: CombatExchange) => void;
+  /** What this character declared this round in the turn order (if anything). */
+  declared: (charId: string) => Declaration | undefined;
+  /** True while it is this character's turn to act in the turn order. */
+  actingNow: (charId: string) => boolean;
   /** A card registers its sheet while it is open; returns the call that unregisters it. */
   register: (charId: string, sheet: CombatSheet) => () => void;
 }

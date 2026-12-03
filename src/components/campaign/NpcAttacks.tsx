@@ -20,6 +20,8 @@ import { GunDamageButton } from '../tabs/GunCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dices } from 'lucide-react';
+import { useMultiTargetPenalty } from '../../context/CombatContext';
+import { weaponFreeTargets } from '../../utils/multiTarget';
 
 /** One weapon on one line: its name, the attack roll and the damage roll. */
 function Row({ name, children }: { name: string; children: React.ReactNode }) {
@@ -40,12 +42,13 @@ function MeleeRow({ w }: { w: Weapon }) {
   // How many opponents the NPC is fighting: one shared counter on the card
   const { opponents } = useCombat();
   const prof = getWeaponProficiency(c, w);
+  const multiPenalty = useMultiTargetPenalty(weaponFreeTargets(c, w));
   const grip = w.handedness === '1h2h' ? (w.currentGrip ?? '1h') : w.handedness;
   const mod = w.attackModOverride != null ? w.attackModOverride : getWeaponModifier(w.swordProfKey ? 'martial' : w.classification, grip, w.weight);
   const swordDef = getSwordProfDef(w.swordProfKey ?? prof?.swordKey);
   const totals = prof && swordDef ? getSwordBonusTotals(swordDef, prof.level) : undefined;
   const bonus = totals ? getSwordBonusDice(totals, { twoHanded: grip === '2h', opponents }) : 0;
-  const dice = prof ? getProfDice(c, prof) + mod + bonus : 0;
+  const dice = prof ? Math.max(0, getProfDice(c, prof) + mod + bonus - multiPenalty) : 0;
   const multiDice = totals ? getMultiOpponentDice(totals, opponents) : 0;
   const heads = w.heads.filter(h => h.category && h.subType);
   const setGrip = (g: '1h' | '2h') => setCharacter(p => ({ ...p, weapons: p.weapons.map(x => x.id === w.id ? { ...x, currentGrip: g } : x) }));
@@ -94,7 +97,7 @@ function MeleeRow({ w }: { w: Weapon }) {
 function BowRow({ b }: { b: Bow }) {
   const { character: c } = useChar();
   const prof = b.linkedProficiencyId ? c.proficiencies.find(p => p.id === b.linkedProficiencyId) : undefined;
-  const dice = getBowAttackDice(c, prof);
+  const dice = Math.max(0, getBowAttackDice(c, prof) - useMultiTargetPenalty());
   const die = getBowDie(b.drawWeight);
   const mult = getBowMultiplier(b.style, b.drawWeight);
   return (
@@ -107,7 +110,7 @@ function BowRow({ b }: { b: Bow }) {
 
 function CrossbowRow({ x }: { x: Crossbow }) {
   const { character: c } = useChar();
-  const dice = getCrossbowAttackDice(c);
+  const dice = Math.max(0, getCrossbowAttackDice(c) - useMultiTargetPenalty());
   const die = getCrossbowDie(x.drawWeight);
   const mult = getCrossbowMultiplier(x.drawWeight);
   return (
@@ -126,7 +129,7 @@ function GunRow({ g }: { g: Firearm }) {
   const round = getLoadedRound(g);
   const size = getMagazineSize(g);
   const left = getRoundsLeft(g);
-  const dice = getGunAttackDice(c, g);
+  const dice = Math.max(0, getGunAttackDice(c, g) - useMultiTargetPenalty());
 
   // Every shot uses a round (burst and full-auto are not built yet)
   const seen = useRef(currentRoll?.id);

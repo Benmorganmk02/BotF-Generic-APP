@@ -25,7 +25,7 @@ const strokePath = (pts: [number, number][]) => pts.map((p, i) => `${i ? 'L' : '
 /** The battle grid: 1 metre squares, characters as 2x2 tokens. The GM can drag every token, a player only their own.
  * With the Draw tool the GM draws on the map; with the Ping tool anyone drops a marker everyone sees for a moment. */
 /** Combat on the map: the reach of the attack being aimed on this screen and who is in it, and the attacks going on. */
-export interface MapTargeting { attackerId: string; range: number; targetId?: string; inRange: ReadonlySet<string> }
+export interface MapTargeting { attackerId: string; range: number; targetIds: readonly string[]; inRange: ReadonlySet<string> }
 export interface AttackLine { key: string; from: string; to: string; state: 'pending' | 'hit' | 'miss' }
 const LINE_COLORS = { pending: '#facc15', hit: '#ef4444', miss: '#9ca3af' } as const;
 
@@ -299,8 +299,8 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, too
           </g>
         );
       })}
-      {targeting && battle.tokens.filter(t => t.id !== targeting.attackerId && (targeting.inRange.has(t.id) || t.id === targeting.targetId)).map(t => {
-        const isTarget = t.id === targeting.targetId, ok = targeting.inRange.has(t.id);
+      {targeting && battle.tokens.filter(t => t.id !== targeting.attackerId && (targeting.inRange.has(t.id) || targeting.targetIds.includes(t.id))).map(t => {
+        const isTarget = targeting.targetIds.includes(t.id), ok = targeting.inRange.has(t.id);
         const x = drag?.id === t.id ? drag.x : t.x, y = drag?.id === t.id ? drag.y : t.y;
         return (
           <g key={`tg-${t.id}`} data-target-mark={t.id} data-in-range={ok ? '1' : '0'} style={{ pointerEvents: 'none' }}>

@@ -16,6 +16,8 @@ import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
 import { getTotalInjuryDiceLoss, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
 import { combatStr } from './mechanics';
+import { weaponFreeTargets } from './multiTarget';
+export { multiTargetPenalty, multiTargetNote, weaponFreeTargets } from './multiTarget';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
  * spells land). Turn them on here. */
@@ -120,6 +122,8 @@ export interface AttackOption {
   gunId?: string;
   /** Why it cannot be used now (no proficiency, empty magazine). */
   blocked?: string;
+  /** Extra targets this attack can add without the multi-target penalty (a Greatsword's "additional opponent for free"). */
+  freeTargets?: number;
 }
 
 /** A melee weapon's attack dice: the same sum as its row on the NPC card and the sheet. */
@@ -144,6 +148,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
     const grip = w.handedness === '1h2h' ? (w.currentGrip ?? '1h') : w.handedness;
     const heads = w.heads.filter(h => h.category && h.subType);
     const range = w.handleType === 'polearm' ? POLEARM_REACH : MELEE_REACH;
+    const freeTargets = weaponFreeTargets(c, w);
     const list = heads.length ? heads : [null];
     list.forEach((h, i) => {
       const cat = h ? HEAD_CATEGORIES.find(x => x.id === h.category) : undefined;
@@ -153,7 +158,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
         key: `melee:${w.id}:${i}`, kind: 'melee', name: heads.length > 1 ? `${w.name} (${cat?.label ?? 'head'})` : w.name,
         dice: less(m.dice), range,
         damage: { kind: 'perSuccess', sides: parseDieSides(die), count: 1, mult, label: `${die} × ${h ? getMultiplierDisplay(h.category, h.subType, grip) : '1'}` },
-        blocked: m.linked ? undefined : 'No proficiency linked (set it on the full sheet)',
+        blocked: m.linked ? undefined : 'No proficiency linked (set it on the full sheet)', freeTargets,
       });
     });
   }

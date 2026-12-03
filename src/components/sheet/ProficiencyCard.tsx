@@ -20,6 +20,8 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Trash2, ChevronUp, ChevronDown, Link, Unlink, ArrowUp, ArrowDown } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { useCombat } from '../../context/CombatContext';
+import { multiTargetPenalty, weaponFreeTargets } from '../../utils/multiTarget';
 
 interface Props { prof: Proficiency; index: number; onMoveUp?: () => void; onMoveDown?: () => void; }
 
@@ -162,6 +164,7 @@ function buildCalcStr(
 
 function WeaponProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }) {
   const { character: c } = useChar();
+  const { opponents, noMultiPenalty } = useCombat();
   const linkedWeapons = (c.weapons ?? []).filter(w => isWeaponLinkedToProficiency(w, prof));
 
   return (
@@ -175,7 +178,7 @@ function WeaponProfLink({ prof, profDice }: { prof: Proficiency; profDice: numbe
         const weaponMod = weapon.attackModOverride != null
           ? weapon.attackModOverride
           : getWeaponModifier(weapon.swordProfKey ? 'martial' : weapon.classification, grip, weapon.weight);
-        const totalDice = profDice + weaponMod;
+        const totalDice = Math.max(0, profDice + weaponMod - multiTargetPenalty(opponents, weaponFreeTargets(c, weapon), noMultiPenalty));
         const validHeads = weapon.heads.filter(h => h.category && h.subType);
         return (
           <div key={weapon.id} className="rounded bg-primary/5 border border-primary/20 p-2.5 space-y-1.5">
@@ -234,6 +237,7 @@ function WeaponProfLink({ prof, profDice }: { prof: Proficiency; profDice: numbe
 
 function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }) {
   const { character: c } = useChar();
+  const { opponents, noMultiPenalty } = useCombat();
   const guns = (c.firearms ?? []).filter(g => resolveGunProf(c, g).prof?.id === prof.id);
   return (
     <div className="pt-1 border-t border-border/50 space-y-1">
@@ -245,7 +249,7 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
         const ammo = getLoadedAmmo(g);
         const round = getLoadedRound(g);
         const penalty = resolveGunProf(c, g).penalty;
-        const dice = Math.max(0, profDice - penalty) + getGunWeaponBonus(g);
+        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - multiTargetPenalty(opponents, 0, noMultiPenalty));
         return (
           <div key={g.id} className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1.5 min-w-0">

@@ -20,6 +20,7 @@ import BoxTracker from '../sheet/BoxTracker';
 import { useCombat } from '../../context/CombatContext';
 import { toast } from 'sonner';
 import { usePersistedState } from '../../utils/usePersistedState';
+import { useMultiTargetPenalty } from '../../context/CombatContext';
 
 /** Damage by hit tier: graze = the base dice; flesh x round multiplier; solid x (multiplier + 0.5); vital x (multiplier + 2). */
 export function GunDamageButton({ label, ammo, round }: { label: string; ammo: Ammo; round: AmmoRound }) {
@@ -78,6 +79,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
   // Stabilizing takes a reaction and removes every barrel-length and ammo-size penalty, on the first shot only.
   const [stabilized, setStabilized] = usePersistedState(`botv_stab:${gun.id}`, false);
   const { turnKey, reactionsLeft, spendReaction, refundReaction } = useCombat();
+  const multiPenalty = useMultiTargetPenalty();
   // Stabilizing spends a reaction from the turn's pool; taking it back refunds it.
   const toggleStabilize = () => {
     if (stabilized) { setStabilized(false); refundReaction(); }
@@ -153,7 +155,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
   // With the proficiency: its dice (3 + DEX + INT/WIS + level + modifiers). Without: just 3 + INT or WIS (no DEX).
   const mental = prof?.mentalStat === 'wis' || prof?.mentalStat === 'int' ? prof.mentalStat : (gun.mentalStat ?? 'int');
   const profDice = prof ? Math.max(0, getProfDice(c, prof) - penalty) : Math.max(0, 3 + effAttr(c, mental));
-  const attackDice = profDice + bonus;
+  const attackDice = Math.max(0, profDice + bonus - multiPenalty);
   const setMental = (m: 'int' | 'wis') => setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(g => g.id === gun.id ? { ...g, mentalStat: m } : g) }));
   const bonusText = getGunBonusParts(gun).filter(p => p.value !== 0).map(p => `${p.label}(${p.value})`).join(' + ');
 

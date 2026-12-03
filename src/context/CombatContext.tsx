@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useChar } from './CharacterContext';
 import type { Character } from '../types/character';
 import { getReactionCount, ACTIONS_PER_TURN, applyEndCombatRest } from '../utils/mechanics';
+import { multiTargetPenalty } from '../utils/multiTarget';
 
 /** Table-state shared by everything on the sheet: how many opponents the character is fighting, and the
  * turn's action economy (whether combat is running, the combat's turn number, and how many actions and
@@ -33,6 +34,9 @@ interface CombatCtxType {
   endCombat: () => void;
   /** Next turn: counts a turn, refills actions and reactions, and charges Berzerk its next stacking stamina cost (ending if it cannot be paid). */
   newTurn: () => void;
+  /** A weapon or ability removes the multi-target penalty (ticked by the player; kept per sheet). */
+  noMultiPenalty: boolean;
+  setNoMultiPenalty: (v: boolean) => void;
 }
 
 const CombatCtx = createContext<CombatCtxType | null>(null);
@@ -55,6 +59,7 @@ export function CombatProvider({ children, onTurnStart }: { children: ReactNode;
   const [turnKey, setTurnKey] = useState(0);
   const [actionsSpent, setActionsSpent] = usePersistedState(key('actionsSpent'), 0);
   const [reactionsSpent, setReactionsSpent] = usePersistedState(key('reactionsSpent'), 0);
+  const [noMultiPenalty, setNoMultiPenalty] = usePersistedState(key('noMultiPenalty'), false, 365 * 24 * 60 * 60 * 1000);
 
   const actionsMax = ACTIONS_PER_TURN;
   const reactionsMax = getReactionCount(character);
@@ -128,7 +133,7 @@ export function CombatProvider({ children, onTurnStart }: { children: ReactNode;
     <CombatCtx.Provider value={{
       opponents, setOpponents, inCombat, turn, turnKey, actionsMax, actionsLeft, reactionsMax, reactionsLeft,
       setActionsLeft, setReactionsLeft, spendAction, spendReaction, refundAction, refundReaction,
-      startCombat, endCombat, newTurn,
+      startCombat, endCombat, newTurn, noMultiPenalty, setNoMultiPenalty,
     }}>
       {children}
     </CombatCtx.Provider>
@@ -139,4 +144,11 @@ export function useCombat() {
   const ctx = useContext(CombatCtx);
   if (!ctx) throw new Error('useCombat must be used within CombatProvider');
   return ctx;
+}
+
+/** Attack dice lost to the multi-target rule with the Opponents counter as it is now (`freeTargets`: added targets the
+ * weapon makes free). Use it on every attack roll. */
+export function useMultiTargetPenalty(freeTargets = 0): number {
+  const { opponents, noMultiPenalty } = useCombat();
+  return multiTargetPenalty(opponents, freeTargets, noMultiPenalty);
 }
