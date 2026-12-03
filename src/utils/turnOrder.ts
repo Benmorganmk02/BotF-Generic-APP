@@ -95,6 +95,23 @@ export function dropFromOrder(b: BattleState, id: string): BattleState {
   return after;
 }
 
+/** A key that changes each time a new round starts for a character in the order: every character's actions,
+ * reactions and walking are refilled together then (round 1 starts its combat). */
+export const roundSignal = (b: BattleState | null, id: string): string | undefined => {
+  if (!b?.active || b.combat === false) return undefined;
+  if (b.turns) return b.turns.init[id] ? `${b.startedAt ?? ''}:${b.turns.round}` : undefined;
+  // no turn order: the map's New round button counts the rounds for everyone on the map
+  return b.round && b.tokens.some(t => t.id === id) ? `${b.startedAt ?? ''}:free${b.round}` : undefined;
+};
+
+/** The next round right away (the map's New round button): with a turn order, it goes to the next round's Declare
+ * phase; without one, it counts a round. Either way everyone's walking, actions and reactions come back. */
+export function newRound(b: BattleState): BattleState {
+  const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0 })) };
+  if (!b.turns) return { ...fresh, round: (b.round ?? 0) + 1 };
+  return { ...fresh, turns: { ...b.turns, round: b.turns.round + 1, phase: 'declare', currentId: phaseOrder(b, 'declare')[0]?.id, decl: {} } };
+}
+
 /** A key that changes each time a character's Act step begins (used to start that character's turn on its card). */
 export const actSignal = (b: BattleState | null, id: string): string | undefined =>
   b?.turns && b.turns.phase === 'act' && b.turns.currentId === id ? `${b.startedAt ?? ''}:${b.turns.round}` : undefined;

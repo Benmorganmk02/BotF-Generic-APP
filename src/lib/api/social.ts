@@ -560,7 +560,7 @@ export interface MapPing { id: string; x: number; y: number; senderId: string; n
 /** A declaration in the turn order, sent by the screen that runs the character (the GM saves it into the battle). */
 export interface DeclareMessage { charId: string; senderId: string; decl: Declaration }
 
-export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; close: () => void } {
+export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void, onEndTurn?: (m: { charId: string; senderId: string }) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; sendEndTurn: (m: { charId: string; senderId: string }) => void; close: () => void } {
   const channel: RealtimeChannel = supabase
     .channel(`campaign-ping:${campaignId}`)
     .on('broadcast', { event: 'ping' }, (msg: { payload?: Partial<MapPing> }) => {
@@ -584,12 +584,18 @@ export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void
       const decl = parseDeclaration(p?.decl);
       if (p && typeof p.charId === 'string' && decl) onDeclare?.({ charId: p.charId, senderId: String(p.senderId ?? ''), decl });
     })
+    // A player ends their character's turn to act (the GM's screen moves the turn order on)
+    .on('broadcast', { event: 'endturn' }, (msg: { payload?: { charId?: unknown; senderId?: unknown } }) => {
+      const p = msg?.payload;
+      if (p && typeof p.charId === 'string') onEndTurn?.({ charId: p.charId, senderId: String(p.senderId ?? '') });
+    })
     .subscribe();
   return {
     send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); },
     sendSpell: s => { void channel.send({ type: 'broadcast', event: 'spell', payload: s }); },
     sendCombat: x => { void channel.send({ type: 'broadcast', event: 'combat', payload: x }); },
     sendDeclare: m => { void channel.send({ type: 'broadcast', event: 'declare', payload: m }); },
+    sendEndTurn: m => { void channel.send({ type: 'broadcast', event: 'endturn', payload: m }); },
     close: () => { supabase.removeChannel(channel); },
   };
 }

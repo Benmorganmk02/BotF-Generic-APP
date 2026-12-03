@@ -19,7 +19,7 @@ import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
 import TurnOrder from '../components/campaign/TurnOrder';
-import { actSignal, declare, meleeAttackersOf } from '../utils/turnOrder';
+import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep } from '../utils/turnOrder';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
 import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED } from '../utils/battle';
@@ -580,7 +580,7 @@ export default function CampaignPage() {
   const lastWrite = useRef(0);
   // Pings on the map: shown for a few seconds, never saved
   const [pings, setPings] = useState<MapPing[]>([]);
-  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; close: () => void } | null>(null);
+  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; sendEndTurn: (m: { charId: string; senderId: string }) => void; close: () => void } | null>(null);
   // Combat on the map: the attacks going on (shared live, never saved), the character cards open on this screen (their
   // sheets defend and take hits), and the attack being aimed here
   const [exchanges, setExchanges] = useState<CombatExchange[]>([]);
@@ -695,12 +695,14 @@ export default function CampaignPage() {
   const onCombatMsg = useCallback((x: CombatExchange) => onRemoteCombat.current(x), []);
   const onRemoteDeclare = useRef<(m: DeclareMessage) => void>(() => {});
   const onDeclareMsg = useCallback((m: DeclareMessage) => onRemoteDeclare.current(m), []);
+  const onRemoteEndTurn = useRef<(m: { charId: string; senderId: string }) => void>(() => {});
+  const onEndTurnMsg = useCallback((m: { charId: string; senderId: string }) => onRemoteEndTurn.current(m), []);
   useEffect(() => {
     if (!campaignId || !data) return;
-    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg);
+    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg);
     pingChannel.current = channel;
     return () => { channel.close(); pingChannel.current = null; };
-  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg]);
+  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg]);
 
   // Live, like the duels, for the GM and the players: the campaign row is pushed over Realtime, so combat starting and
   // every token move shows up as it happens. A slow refresh stays as a safety net if the connection drops. While this
@@ -966,6 +968,21 @@ export default function CampaignPage() {
     if (!row || row.playerId !== m.senderId) return;
     updateBattle(declare(cur, m.charId, m.decl));
   };
+  // Ending a turn to act moves the order on; after the last one a new round starts by itself (everyone's actions,
+  // reactions and walking come back). A player's end of turn goes to the GM's screen, which saves it.
+  const endTurn = (charId: string) => {
+    const cur = battleRef.current;
+    if (!cur?.turns || cur.turns.phase !== 'act' || cur.turns.currentId !== charId) return;
+    if (amGM()) { updateBattle(nextStep(cur)); return; }
+    pingChannel.current?.sendEndTurn({ charId, senderId: meId });
+  };
+  onRemoteEndTurn.current = m => {
+    const cur = battleRef.current;
+    if (!amGM() || !cur?.turns || cur.turns.phase !== 'act' || cur.turns.currentId !== m.charId) return;
+    const row = dataRef.current?.characters.find(c => c.id === m.charId);
+    if (!row || row.playerId !== m.senderId) return;
+    updateBattle(nextStep(cur));
+  };
   const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0 })) : []; };
   const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); };
 
@@ -1037,7 +1054,7 @@ export default function CampaignPage() {
   };
   const openMap = () => { updateBattle(openedBattle(false)); toast.success('Map opened. Add NPCs from the Map panel.'); };
   const startCombat = () => {
-    const next = { ...openedBattle(true), turns: undefined, startedAt: new Date().toISOString() };
+    const next = { ...openedBattle(true), turns: undefined, round: undefined, startedAt: new Date().toISOString() };
     updateBattle(resetMovement(next)); // a fresh 10 m for everyone
     toast.success('Combat started. Add NPCs to the map, then roll initiative in Turn order.');
   };
@@ -1070,7 +1087,14 @@ export default function CampaignPage() {
 
   // Turn order: when the step moves to a character this screen runs, it becomes the active character (and a player is told)
   const turnRound = battle?.turns ? `${battle.startedAt ?? ''}:${battle.turns.round}` : '';
-  useEffect(() => { setPlanned({}); }, [turnRound]);
+  const firstRound = useRef(turnRound);
+  useEffect(() => {
+    setPlanned({});
+    if (turnRound && turnRound !== firstRound.current && battle?.turns && battle.turns.round > 1) {
+      toast.info(`Round ${battle.turns.round} begins`, { id: 'new-round', description: 'Actions, reactions and walking are back for everyone. Declare, lowest initiative first.' });
+    }
+    firstRound.current = turnRound;
+  }, [turnRound]); // eslint-disable-line react-hooks/exhaustive-deps
   const turnFocus = useRef<(id: string) => void>(() => {});
   const turnStep = battle?.turns && battle.combat !== false ? `${battle.turns.round}:${battle.turns.phase}:${battle.turns.currentId ?? ''}` : '';
   useEffect(() => { if (turnStep && battle?.turns?.currentId) turnFocus.current(battle.turns.currentId); }, [turnStep]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1263,7 +1287,7 @@ export default function CampaignPage() {
         {/* The turn order of the running combat: declare lowest first, act highest first */}
         {battle?.active && battle.combat !== false && (
           <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
-            planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} />
+            planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn} />
         )}
 
         {/* The active character: one set of controls (health, stamina, mana, turns, attacks) for the character picked
@@ -1289,7 +1313,7 @@ export default function CampaignPage() {
               </div>
             )}
             {controllable.map(c => (
-              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
+              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
                 onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
                 collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
             ))}

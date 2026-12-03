@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'luc
 
 /** The turn order of the running combat. Each round: everyone declares, lowest initiative first, then everyone acts,
  * highest initiative first. The GM rolls initiative and moves it on; everyone sees whose step it is. */
-export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow }: {
+export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn }: {
   battle: BattleState; isGM: boolean;
   /** Token ids this screen runs (the GM's NPCs, or a player's own characters): highlighted as "you". */
   mine: ReadonlySet<string>;
@@ -27,6 +27,8 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   onClearPlan: (charId: string) => void;
   /** Moves the token now (making its declared move on its turn to act). */
   onMoveNow: (charId: string, x: number, y: number) => void;
+  /** Ends the acting character's turn (after the last one, the next round starts). */
+  onEndTurn: (charId: string) => void;
 }) {
   const t = battle.turns;
   const missing = missingInitiative(battle);
@@ -124,6 +126,15 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
           nameOf={nameOf} attacks={attacksFor(current.id)} attackers={meleeAttackersOf(battle, current.id)}
           plan={planned[current.id] ? { ...planned[current.id], cost: stepCost(current, planned[current.id]), left: battle.combat === false ? null : movementLeft(current) } : undefined}
           onClearPlan={() => onClearPlan(current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
+      )}
+      {/* the acting character's player (or the GM) ends its turn; after the last one a new round starts by itself */}
+      {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && (
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-600/90 text-white" onClick={() => onEndTurn(current.id)}>
+            End {nameOf(current.id)}'s turn{at === order.length - 1 ? ' and start the next round' : ''}
+          </Button>
+          {at === order.length - 1 && <span className="text-[11px] text-muted-foreground">Last to act: the next round refills everyone's actions, reactions and walking.</span>}
+        </div>
       )}
       {/* on its turn to act, a character with a declared move can make it in one tap */}
       {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && decl[current.id]?.move && (decl[current.id].move!.x !== current.x || decl[current.id].move!.y !== current.y) && (

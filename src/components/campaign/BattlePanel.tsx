@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { BattleState, BattleToken, Drawing, EffectKind, MapEffect } from '../../utils/battle';
 import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsertEffect, removeEffect, clearEffects, addToken, removeToken, setHostile, setLabel, undoStroke, clearDrawings, defaultNpcBase, resizeBattle, resetMovement, stepMapSize, WALK_SPEED, GM_COLORS, PLAYER_COLORS } from '../../utils/battle';
 import BattleMap from './BattleMap';
+import { newRound } from '../../utils/turnOrder';
 import type { MapTool, MapTargeting, AttackLine, MapPlan } from './BattleMap';
 import { EFFECT_STYLES } from './EffectView';
 import type { SpellDraw } from './SpellOverlay';
@@ -53,7 +54,7 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
         </div>
         {isGM && (
           <div className="flex items-center gap-1.5 flex-wrap">
-            {battle.combat !== false && <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => onChange(resetMovement(battle))} title={`Everyone gets their ${WALK_SPEED} m of walking back`}><Footprints className="h-3 w-3" />New round</Button>}
+            {battle.combat !== false && <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => onChange(newRound(battle))} title={`Start the next round: everyone gets their actions, reactions and ${WALK_SPEED} m of walking back${battle.turns ? ', and declaring starts again' : ''}`}><Footprints className="h-3 w-3" />New round</Button>}
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => resize(smaller)} disabled={!smaller} title="Make the map smaller"><Minimize2 className="h-3 w-3" />Smaller map</Button>
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => resize(bigger)} disabled={!bigger} title="Make the map bigger"><Maximize2 className="h-3 w-3" />Bigger map</Button>
             {battle.combat !== false && <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={onEnd} title="Combat ends; the map stays open">End combat</Button>}

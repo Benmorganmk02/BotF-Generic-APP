@@ -93,7 +93,9 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, pla
       const want = clampPos(toGrid(ev.clientX, ev.clientY));
       const cost = stepCost({ x: tx, y: ty }, want);
       let strain = 0;
-      if (cost <= limit) { ghost = want; override = false; }
+      // once the GM has overridden, it stays overridden for this drag until the token is brought back to where it started
+      if (override && cost > 0) { ghost = want; }
+      else if (cost <= limit) { ghost = want; override = false; }
       else if (isGM && cost - limit >= OVERRIDE_RESISTANCE) { ghost = want; override = true; }
       else {
         // held at the edge of its movement; the GM feels the pull and can drag on past it
