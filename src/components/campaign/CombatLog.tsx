@@ -58,7 +58,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, onDef
     <div className={`rounded-md border ${border} bg-card px-2.5 py-2 space-y-1.5 text-xs`} data-exchange={ex.stage}>
       <div className="flex items-start gap-2">
         <Swords className="h-3.5 w-3.5 mt-0.5 text-muted-foreground shrink-0" />
-        <p className="flex-1 text-foreground"><span className="font-semibold">{who}</span> attacks <span className="font-semibold">{whom}</span> with {ex.attack.name} <span className="text-muted-foreground">({KIND_WORD[ex.kind]}, {ex.gap} m, {ex.targeted ? 'aimed at the ' : ''}{INJURY_LOCATION_LABELS[ex.location].toLowerCase()})</span></p>
+        <p className="flex-1 text-foreground">{ex.counter && <span className="text-amber-400 font-semibold">Counter: </span>}<span className="font-semibold">{who}</span> {ex.counter ? 'hits back at' : 'attacks'} <span className="font-semibold">{whom}</span> with {ex.attack.name} <span className="text-muted-foreground">({KIND_WORD[ex.kind]}, {ex.gap} m, {ex.targeted ? 'aimed at the ' : ''}{INJURY_LOCATION_LABELS[ex.location].toLowerCase()})</span></p>
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground" aria-label="Hide this attack" title="Hide this attack (only on your screen)"><X className="h-3.5 w-3.5" /></button>
       </div>
       {ex.difficulty && <p className="text-muted-foreground">Difficulty to hit: <span className="font-semibold text-foreground">{ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add}</span> (range {ex.difficulty.base}{COVER_INFO[ex.difficulty.cover].add ? `, ${COVER_INFO[ex.difficulty.cover].label.toLowerCase()} +${COVER_INFO[ex.difficulty.cover].add}` : ''}){ex.stage === 'defend' ? '. The target can raise it.' : ''}</p>}
@@ -71,7 +71,9 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, onDef
             <span className="text-muted-foreground">({ex.defense.by === 'typed' ? 'typed in' : `${ex.defense.name}, ${ex.defense.dice}d6`})</span> <DiceRow r={ex.defense} />
           </>}
         </p>
-      ) : defense ? (
+      ) : null}
+      {ex.mutual && !ex.counter && ex.defense && <p className="text-[11px] text-amber-400">{whom}'s defense roll was also its attack on {who} (one melee roll each){ex.defense.successes > ex.attack.successes ? ': it won, see the counter.' : '.'}</p>}
+      {ex.defense ? null : defense ? (
         <div className="space-y-1">
           <p className="font-semibold text-amber-500">{whom} must defend: {ex.kind === 'melee' ? 'roll melee against it (equal successes cancel out)' : ex.kind === 'ranged' ? 'roll Acrobatics or Intuition to raise the difficulty' : 'pick a roll'}</p>
           <DefensePicker options={defense} onRoll={onDefend} />

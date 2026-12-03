@@ -915,12 +915,36 @@ export default function CampaignPage() {
     const c = sheetOf(ex.targetId);
     return c ? defenseOptions(c, ex.kind) : null;
   };
+  // One melee roll each: in the turn order, a defender that declared a melee attack on its attacker makes its defense
+  // roll its attack too. If it rolls more, its extra successes hit the attacker (a counter, through the attacker's armor).
+  const roundKey = () => { const b = battleRef.current; return b?.turns && b.combat !== false ? `${b.startedAt ?? ''}:${b.turns.round}` : ''; };
+  const settleDefense = (ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, melee: boolean) => {
+    let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location));
+    const d = battleRef.current?.turns?.decl?.[ex.targetId];
+    const key = roundKey();
+    if (melee && key && ex.kind === 'melee' && !ex.counter && defense.by !== 'none' && d?.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(ex.attackerId)) {
+      done = { ...done, mutual: key };
+      const opt = (() => { const c = sheetOf(ex.targetId); return c ? attackOptions(c).find(o => o.key === d.attack) : undefined; })();
+      if (opt && defense.successes > ex.attack.successes) {
+        const counter = resolveDefense({
+          id: newExchangeId(), at: Date.now(), senderId: meId, attackerId: ex.targetId, targetId: ex.attackerId, kind: 'melee', gap: ex.gap,
+          attack: { name: `${opt.name} (its defense roll)`, dice: defense.dice, rolls: defense.rolls, successes: defense.successes, threshold: defense.threshold },
+          damage: opt.damage, location: DEFAULT_LOCATION, stage: 'defend', counter: true, mutual: key,
+        }, { ...ex.attack, by: 'roll' }, armorAt(sheetOf(ex.attackerId), DEFAULT_LOCATION));
+        upsertExchange(done, true);
+        upsertExchange(counter, true);
+        toast.success(`${charName(ex.targetId)} wins the exchange`, { description: `Its defense roll was its attack: ${defense.successes - ex.attack.successes} extra successes go against ${charName(ex.attackerId)}. Roll its damage under the map.`, duration: 8000 });
+        return;
+      }
+    }
+    upsertExchange(done, true);
+  };
   const defend = (ex: CombatExchange, o: DefenseOption, adv: Advantage) => {
     const r = rollPool(o.dice, adv, { advDice: o.advDice, guaranteed: o.guaranteed, disLvl: o.disLvl });
-    upsertExchange(resolveDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }, armorAt(sheetOf(ex.targetId), ex.location)), true);
+    settleDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }, o.key.startsWith('melee:'));
   };
   const typedDefense = (ex: CombatExchange, n: number | null) =>
-    upsertExchange(resolveDefense(ex, { name: n === null ? 'No defense' : 'Typed in', dice: 0, rolls: [], successes: n ?? 0, threshold: 4, by: n === null ? 'none' : 'typed' }, armorAt(sheetOf(ex.targetId), ex.location)), true);
+    settleDefense(ex, { name: n === null ? 'No defense' : 'Typed in', dice: 0, rolls: [], successes: n ?? 0, threshold: 4, by: n === null ? 'none' : 'typed' }, ex.kind === 'melee');
   const rollDamageFor = (ex: CombatExchange) => upsertExchange(rollExchangeDamage(ex), true);
   const applierName = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t || t.kind === 'npc' ? 'the GM' : t.owner === meId ? 'you' : 'their player'; };
   const shownExchanges = exchanges.filter(e => !hiddenEx.current.has(e.id));
@@ -1153,6 +1177,7 @@ export default function CampaignPage() {
   const combatLink: BattleCombatLink = {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
     meleeAttackers: id => meleeAttackersOf(battle, id),
+    foughtThisRound: id => { const k = roundKey(); return k ? exchanges.filter(e => e.mutual === k && !e.counter && e.targetId === id).map(e => e.attackerId) : []; },
     declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
     actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
   };

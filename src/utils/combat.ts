@@ -272,6 +272,11 @@ export interface CombatExchange {
   /** What the target's sheet took, said by the screen that runs the target. */
   applied?: { auto: boolean; note: string };
   stage: ExchangeStage;
+  /** Melee in the turn order: the target had declared a melee attack on the attacker, so its defense roll was also its
+   * attack (one melee roll each). The value says which round, so its own attack on that round skips this attacker. */
+  mutual?: string;
+  /** This exchange is that counter: the defender won the opposed roll and its extra successes hit the attacker. */
+  counter?: boolean;
 }
 
 /** The defense is in (with the armor where the attack lands, read from the target's sheet): hit or miss.
@@ -413,6 +418,8 @@ export function parseExchange(raw: unknown): CombatExchange | null {
     dmg: dg ? { rolls: dice(dg.rolls), total: num(dg.total, 0, 1000000), formula: str(dg.formula, 120), location: INJURY_LOCATIONS.includes(dg.location as InjuryLocation) ? (dg.location as InjuryLocation) : undefined } : undefined,
     applied: ap ? { auto: !!ap.auto, note: str(ap.note, 200) } : undefined,
     stage,
+    mutual: typeof r.mutual === 'string' ? r.mutual.slice(0, 80) : undefined,
+    counter: r.counter === true ? true : undefined,
   };
 }
 

@@ -60,7 +60,9 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
     usedDecl.current = decl.at;
     const o = decl.attack ? options.find(x => x.key === decl.attack) : undefined;
     if (o) setKey(o.key);
-    const ids = decl.targets.filter(id => battle!.tokens.some(t => t.id === id));
+    // anyone it already fought with its defense roll this round is done: its roll was its attack on them
+    const fought = link.foughtThisRound(myId);
+    const ids = decl.targets.filter(id => battle!.tokens.some(t => t.id === id) && !fought.includes(id));
     link.setTargeting({ attackerId: myId, range: (o ?? chosen)?.range ?? 0, label: (o ?? chosen)?.name, targetIds: ids });
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -143,6 +145,9 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
                 </Button>
               ))}
             </div>
+          )}
+          {link.foughtThisRound(myId).length > 0 && (
+            <p className="text-[11px] text-muted-foreground">Already fought {link.foughtThisRound(myId).map(id => link.nameOf(id)).join(', ')} this round: the defense roll was the attack (one melee roll each).</p>
           )}
           {attackers.length > 0 && (
             <p className="text-[11px] text-amber-400">Attacked in melee by {attackers.map(id => link.nameOf(id)).join(', ')}: they count as targets for the multi-target rule, but your attack only hits who you pick.</p>
