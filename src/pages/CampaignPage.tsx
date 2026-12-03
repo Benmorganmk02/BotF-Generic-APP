@@ -601,6 +601,7 @@ export default function CampaignPage() {
   // Which NPC cards are collapsed to just a name (a layout preference, kept on this device)
   // A player's active character: the one run from the controls on this page (kept on this device)
   const [activeCharId, setActiveCharId] = usePersistedState<string>(`botv_active_char:${campaignId}`, '', 365 * 24 * 60 * 60 * 1000);
+  const activePanel = useRef<HTMLDivElement>(null);
   const [collapsedNpcs, setCollapsedNpcs] = usePersistedState<Record<string, boolean>>(`botv_npc_collapsed:${campaignId}`, {}, 365 * 24 * 60 * 60 * 1000);
   const [removeTarget, setRemoveTarget] = useState<CampaignChar | null>(null);
   const [assignTarget, setAssignTarget] = useState<CampaignChar | null>(null);
@@ -992,7 +993,7 @@ export default function CampaignPage() {
     try {
       await setCampaignCharacterNpc({ campaignCharacterId: char.id, isNpc });
       setData(d => d ? { ...d, characters: d.characters.map(c => c.id === char.id ? { ...c, isNpc } : c) } : d);
-      toast.success(isNpc ? `"${char.name}" is now an NPC. Find it under NPC control.` : `"${char.name}" is no longer marked as an NPC.`);
+      toast.success(isNpc ? `"${char.name}" is now an NPC. Pick it in Active NPC at the top.` : `"${char.name}" is no longer marked as an NPC.`);
     } catch (e: any) { toast.error(e.message ?? 'Failed to change the NPC mark'); }
   };
 
@@ -1018,11 +1019,20 @@ export default function CampaignPage() {
   const isGM = data?.campaign.isGM ?? false;
   const isInvitedMember = data?.campaign.isInvitedMember ?? false;
   const invitedMembers = data?.campaign.invitedMembers ?? [];
-  // GM/NPC characters, and any character the GM marked as an NPC, that the GM can run from this page
-  const npcs = (data?.characters ?? []).filter(c => (c.characterType === 'gm' || c.isNpc) && c.canEdit);
-  // A player's own characters here; one of them is "active" and gets the same combat controls the GM has for NPCs
-  const myChars = isGM ? [] : (data?.characters ?? []).filter(c => c.canEdit && !c.isUnassigned);
-  const activeChar = myChars.find(c => c.id === activeCharId) ?? myChars[0] ?? null;
+  // The characters this screen runs from the Active panel: for the GM, the GM/NPC characters and any character marked
+  // as an NPC; for a player, their own characters. One of them is "active" and shows its controls. (A turn order can
+  // later pick the active one by calling selectActive.)
+  const controllable = (data?.characters ?? []).filter(c => c.canEdit && (isGM ? (c.characterType === 'gm' || c.isNpc) : !c.isUnassigned));
+  const activeChar = controllable.find(c => c.id === activeCharId) ?? controllable[0] ?? null;
+  const selectActive = (id: string, scroll = false) => {
+    if (id !== activeChar?.id) {
+      // an attack or spell being aimed by the character put away is dropped, so the map only shows the active one's
+      setTargeting(t => (t && t.attackerId !== id ? null : t));
+      if (aimingRef.current && aimingRef.current.casterId !== id) { aimingRef.current = null; setAimingState(null); }
+    }
+    setActiveCharId(id);
+    if (scroll) requestAnimationFrame(() => activePanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
 
   // Magic on the map: what the aimed spell covers and hits, and the spells just cast
   const viewer = user?.id ?? '';
@@ -1152,25 +1162,33 @@ export default function CampaignPage() {
               applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
         )}
 
-        {/* Player: the active character's health, stamina, mana, turns and attacks, without opening the sheet */}
-        {!isGM && activeChar && (
-          <div className="space-y-2">
+        {/* The active character: one set of controls (health, stamina, mana, turns, attacks) for the character picked
+            here. The GM picks among the NPCs, a player among their own characters. Every other controllable character
+            stays loaded out of sight, so it still saves and still takes hits on the map. */}
+        {controllable.length > 0 && (
+          <div className="space-y-2 scroll-mt-2" ref={activePanel}>
             <div className="flex items-center gap-2">
-              <UserCheck className="h-4 w-4 text-primary" />
-              <h2 className="text-sm font-semibold text-foreground">Active character</h2>
+              {isGM ? <Crown className="h-4 w-4 text-amber-400 shrink-0" /> : <UserCheck className="h-4 w-4 text-primary shrink-0" />}
+              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">{isGM ? 'Active NPC' : 'Active character'}</h2>
               <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
               <div className="flex-1 h-px bg-border" />
             </div>
             <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
-            {myChars.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {myChars.map(c => (
-                  <Button key={c.id} size="sm" variant={c.id === activeChar.id ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setActiveCharId(c.id)}>{c.name}</Button>
+            {controllable.length > 1 && (
+              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={isGM ? 'Choose the active NPC' : 'Choose the active character'}>
+                {controllable.map(c => (
+                  <Button key={c.id} size="sm" variant={c.id === activeChar?.id ? 'default' : 'outline'} aria-pressed={c.id === activeChar?.id}
+                    className={`h-7 text-xs max-w-[12rem] ${isGM && c.id === activeChar?.id ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => selectActive(c.id)}>
+                    <span className="truncate">{c.name}</span>
+                  </Button>
                 ))}
               </div>
             )}
-            <NpcControl key={activeChar.id} npc={activeChar} accent="player" onTurnStart={() => resetTokenMovement(activeChar.id)} onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${activeChar.id}`)}
-              collapsed={!!collapsedNpcs[activeChar.id]} onToggleCollapsed={() => setCollapsedNpcs(c => ({ ...c, [activeChar.id]: !c[activeChar.id] }))} />
+            {controllable.map(c => (
+              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
+                onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
+                collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
+            ))}
           </div>
         )}
 
@@ -1206,29 +1224,10 @@ export default function CampaignPage() {
                 onVisibility={v => handleVisibility(char, v)}
                 onNpc={v => handleNpc(char, v)}
                 onDuplicate={() => setDupTarget(char)}
-                isActive={!isGM && activeChar?.id === char.id}
-                onMakeActive={!isGM && char.canEdit && !char.isUnassigned ? () => setActiveCharId(char.id) : undefined}
+                isActive={activeChar?.id === char.id}
+                onMakeActive={controllable.some(c => c.id === char.id) ? () => selectActive(char.id, true) : undefined}
               />
             ))}
-          </div>
-        )}
-
-        {/* GM: run the NPCs' health, stamina, mana and attacks from here */}
-        {isGM && npcs.length > 0 && (
-          <div className="space-y-2 pt-2">
-            <div className="flex items-center gap-2">
-              <Crown className="h-4 w-4 text-amber-400 shrink-0" />
-              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">NPC control</h2>
-              <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
-              <div className="flex-1 h-px bg-border" />
-              <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => setCollapsedNpcs(Object.fromEntries(npcs.map(n => [n.id, true])))}>Collapse all</Button>
-              <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => setCollapsedNpcs({})}>Expand all</Button>
-            </div>
-            <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
-            <div className="grid grid-cols-1 gap-3">
-              {npcs.map(n => <NpcControl key={n.id} npc={n} onTurnStart={() => resetTokenMovement(n.id)} onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${n.id}`)} onDuplicate={() => setDupTarget(n)}
-                collapsed={!!collapsedNpcs[n.id]} onToggleCollapsed={() => setCollapsedNpcs(c => ({ ...c, [n.id]: !c[n.id] }))} />)}
-            </div>
           </div>
         )}
 
@@ -1319,13 +1318,13 @@ function CharacterCard({ char, isGM, onOpen, onRemove, onAssign, onVisibility, o
   onVisibility: (v: CharacterVisibility) => void;
   onNpc: (isNpc: boolean) => void;
   onDuplicate: () => void;
-  /** Player: this is the character run from the Active character controls. */
+  /** This is the character run from the Active panel at the top (the GM's active NPC, or a player's active character). */
   isActive?: boolean; onMakeActive?: () => void;
 }) {
   return (
     <div
       className={`rounded-xl border bg-card p-4 transition-colors relative group
-        ${char.isUnassigned ? 'border-dashed border-border/60' : 'border-border'}
+        ${char.isUnassigned ? 'border-dashed border-border/60' : isActive ? (isGM ? 'border-amber-500/60' : 'border-primary/60') : 'border-border'}
         ${char.canEdit ? 'hover:border-primary/50 cursor-pointer' : 'opacity-80'}`}
       onClick={onOpen}
     >
@@ -1378,11 +1377,11 @@ function CharacterCard({ char, isGM, onOpen, onRemove, onAssign, onVisibility, o
 
         {!char.canEdit && <p className="text-xs text-muted-foreground italic">View only</p>}
 
-        {/* GM: run this character as an NPC from the NPC control section (GM/NPC characters always are) */}
+        {/* GM: run this character as an NPC from the Active NPC panel (GM/NPC characters always are) */}
         {isGM && char.canEdit && (
           <div className="flex items-center gap-2 pt-1" onClick={e => e.stopPropagation()}>
             <Switch checked={char.characterType === 'gm' || char.isNpc} disabled={char.characterType === 'gm'} onCheckedChange={onNpc}
-              aria-label="NPC" title={char.characterType === 'gm' ? 'GM/NPC characters are always NPCs' : 'Run this character from NPC control'} />
+              aria-label="NPC" title={char.characterType === 'gm' ? 'GM/NPC characters are always NPCs' : 'Run this character as an NPC: the GM controls it, it can be picked as the Active NPC, and on the map it is an NPC token'} />
             <span className="text-xs text-muted-foreground">NPC{char.characterType === 'gm' ? ' (by type)' : ''}</span>
             <Button size="sm" variant="ghost" className="h-6 px-2 text-xs gap-1 ml-auto" onClick={onDuplicate} title="Make copies of this character to track several">
               <Copy className="h-3 w-3" />Copies
@@ -1390,12 +1389,12 @@ function CharacterCard({ char, isGM, onOpen, onRemove, onAssign, onVisibility, o
           </div>
         )}
 
-        {/* Player: run this character from the Active character controls (the GM's version of this is the NPC switch) */}
+        {/* Run this character from the Active panel at the top of the page */}
         {onMakeActive && (
           <div className="flex items-center gap-2 pt-1" onClick={e => e.stopPropagation()}>
             <Button size="sm" variant={isActive ? 'default' : 'outline'} className="h-7 text-xs gap-1 flex-1" onClick={onMakeActive} disabled={isActive}
               title="Run this character from the controls at the top of the page">
-              <UserCheck className="h-3 w-3" />{isActive ? 'Active character' : 'Make active'}
+              <UserCheck className="h-3 w-3" />{isActive ? (isGM ? 'Active NPC' : 'Active character') : 'Make active'}
             </Button>
           </div>
         )}

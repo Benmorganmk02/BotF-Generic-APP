@@ -69,8 +69,10 @@ function Vital({ label, value, max, onChange, onAdjust, barClass }: {
 /** A GM/NPC character controlled from the campaign page: its health, stamina and mana, and its attacks and
  * damage (the real weapon cards), without opening its sheet. Changes save by themselves to the campaign copy
  * (and the main character, like any save of that sheet). */
-export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart }: {
+export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false }: {
   npc: CampaignChar; onOpenSheet: () => void; onDuplicate?: () => void;
+  /** Not the active character: nothing is shown, but it stays loaded, so it still saves and still takes hits on the map. */
+  hidden?: boolean;
   /** NPC cards (the GM's) are amber; a player's own active character is the primary colour. */
   accent?: 'npc' | 'player';
   /** Runs when this character starts combat or a new turn (its walking speed on the map comes back). */
@@ -181,6 +183,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
     return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush(); };
   }, []);
 
+  if (hidden) return null;
   if (!char) {
     return <div className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Could not read {npc.name}.</div>;
   }
