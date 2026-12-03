@@ -75,7 +75,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
             )}
             {t && order.length > 0 && (
               <>
-                <Button size="sm" variant="ghost" className="h-7 text-xs px-2" onClick={() => onChange(setInitiative({ ...battle, turns: undefined }, rollFor(battle.tokens.map(k => k.id))))}
+                <Button size="sm" variant="ghost" className="h-7 text-xs px-2" onClick={() => onChange(setInitiative({ ...battle, turns: undefined }, rollFor(battle.tokens.filter(k => !k.down).map(k => k.id))))}
                   title="Roll everyone's initiative again and start over at round 1">Reroll all</Button>
                 <Button size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => onChange(prevStep(battle))} aria-label="Back one step" title="Back one step"><ChevronLeft className="h-4 w-4" /></Button>
                 <Button size="sm" className="h-7 text-xs gap-1" onClick={() => onChange(nextStep(battle))}>{nextLabel}<ChevronRight className="h-3 w-3" /></Button>
@@ -123,7 +123,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
         </ol>
       )}
       {canDeclare && current && (
-        <DeclareForm key={`${t!.round}:${current.id}`} name={nameOf(current.id)} selfId={current.id} tokens={battle.tokens.filter(k => k.id !== current.id)}
+        <DeclareForm key={`${t!.round}:${current.id}`} name={nameOf(current.id)} selfId={current.id} tokens={battle.tokens.filter(k => k.id !== current.id && !k.down)}
           nameOf={nameOf} attacks={attacksFor(current.id)} attackers={meleeAttackersOf(battle, current.id)}
           plan={planned[current.id] ? { ...planned[current.id], cost: stepCost(current, planned[current.id]), left: battle.combat === false ? null : movementLeft(current) } : undefined}
           onClearPlan={() => onClearPlan(current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />

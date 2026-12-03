@@ -6,7 +6,7 @@ import type { BattleState, BattleToken } from './battle';
 import { TOKEN_SIZE } from './battle';
 import type { Character, InjuryLocation, Weapon } from '../types/character';
 import { INJURY_LOCATIONS } from '../types/character';
-import { effAttr, effSkill, getProfDice, getBowAttackDice, getCrossbowAttackDice, getMagicRollDice } from './mechanics';
+import { effAttr, effSkill, getProfDice, getBowAttackDice, getCrossbowAttackDice } from './mechanics';
 import { getWeaponModifier, getTotalMultiplierForHandedness, getMultiplierDisplay, getDamageDie, parseDieSides, HEAD_CATEGORIES } from './weaponData';
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice } from './swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from './rangedData';
@@ -70,7 +70,7 @@ export const sideOf = (t: Pick<BattleToken, 'kind' | 'hostile'>) => (t.kind === 
 export function targetsInReach(b: BattleState, attackerId: string, range: number): { token: BattleToken; gap: number; inRange: boolean; enemy: boolean }[] {
   const me = b.tokens.find(t => t.id === attackerId);
   if (!me) return [];
-  return b.tokens.filter(t => t.id !== attackerId)
+  return b.tokens.filter(t => t.id !== attackerId && !t.down)
     .map(t => { const gap = tokenGap(me, t); return { token: t, gap, inRange: gap <= range, enemy: sideOf(t) !== sideOf(me) }; })
     .sort((p, q) => Number(q.enemy) - Number(p.enemy) || p.gap - q.gap);
 }
@@ -186,8 +186,10 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
   return out;
 }
 
-/** First guess: a spell's attack roll is the caster's Magic roll dice (less injuries), rolled when it is cast. */
-export const spellAttackDice = (c: Character) => Math.max(0, getMagicRollDice(c) - getTotalInjuryDiceLoss(c.injuries));
+/** A spell has no attack roll (the magic roll already went into its mana). Its strength is in points: one per 6 damage
+ * (the bolt's mana plus each mana of empowerment). A shield point or a defense success cancels one point. */
+export const SPELL_POINT_DAMAGE = 6;
+export const spellPoints = (damage: number) => Math.max(0, Math.round(damage / SPELL_POINT_DAMAGE));
 
 // ── Defenses a character has ─────────────────────────────────────────────────
 
@@ -279,6 +281,11 @@ export interface CombatExchange {
   counter?: boolean;
   /** The turn order round it was made in (empty outside a turn order). */
   rk?: string;
+  /** The target's Shield spell: the points it had and how many this attack used up (each cancels one success, or one
+   * point of a spell). */
+  shield?: { had: number; used: number };
+  /** The target went down to 0 health taking it (its screen says so; the GM's screen greys it out on the map). */
+  down?: boolean;
 }
 
 /** The defense is in (with the armor where the attack lands, read from the target's sheet): hit or miss.
@@ -286,15 +293,23 @@ export interface CombatExchange {
  * - Ranged: the defender's Acrobatics or Intuition successes raise the difficulty if they beat it (first guess: the
  *   higher of the two counts); the shot must beat it. A firearm uses its hit tiers against it (matching it is a graze).
  * - The successes it won by then meet the armor: what armor stops does no damage but still wears the armor down.
- * - A spell that lands does its set damage at once. */
-export function resolveDefense(ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, armor: number): CombatExchange {
-  if (ex.defense) return ex;
-  const a = ex.attack.successes, d = defense.successes;
+ * - A shield (Shield spell) cancels successes first, one per point. A spell has points (one per 6 damage), not an attack
+ *   roll: shield points and defense successes (Resist, when switched on) each cancel one; the rest does 6 damage each. */
+export function resolveDefense(ex0: CombatExchange, defense: NonNullable<CombatExchange['defense']>, armor: number, shield = 0): CombatExchange {
+  if (ex0.defense) return ex0;
+  // A Shield spell goes first: each point cancels one success of the attack (or one point of a spell) and is used up
+  const had = Math.max(0, Math.round(shield));
+  const used = Math.min(had, ex0.attack.successes);
+  const ex: CombatExchange = used > 0 ? { ...ex0, shield: { had, used } } : ex0;
+  const a = ex0.attack.successes - used, d = defense.successes;
   if (ex.kind === 'magic') {
-    const hit = defense.by === 'none' || a > d;
-    if (!hit) return { ...ex, defense, outcome: { hit: false, net: 0, armor: 0, through: 0 }, stage: 'miss' };
-    const amount = Math.round(ex.damage.amount ?? 0);
-    return { ...ex, defense, outcome: { hit: true, net: Math.max(0, a - d), armor: 0, through: 0 }, dmg: { rolls: [], total: amount, formula: `${amount} spell damage` }, stage: 'done' };
+    // a spell: its points, less the shield, less one per success of a defense roll (Resist, when it is switched on)
+    const left = Math.max(0, a - (defense.by === 'none' ? 0 : d));
+    const per = ex.attack.successes > 0 ? (ex.damage.amount ?? 0) / ex.attack.successes : SPELL_POINT_DAMAGE;
+    if (left <= 0) return { ...ex, defense, outcome: { hit: false, net: 0, armor: 0, through: 0 }, stage: 'miss' };
+    const amount = Math.round(left * per);
+    const blocked = ex.attack.successes - left;
+    return { ...ex, defense, outcome: { hit: true, net: left, armor: 0, through: 0 }, dmg: { rolls: [], total: amount, formula: blocked > 0 ? `${left} of ${ex.attack.successes} spell points × ${Math.round(per)}` : `${amount} spell damage` }, stage: 'done' };
   }
   const challenge = ex.difficulty ? Math.max(ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add, d) : d;
   if (ex.damage.kind === 'gun') {
@@ -373,6 +388,8 @@ export function mergeExchange(a: CombatExchange | undefined, b: CombatExchange):
     outcome: a.defense ? a.outcome : b.outcome ?? a.outcome,
     dmg: a.dmg ?? b.dmg,
     applied: a.applied ?? b.applied,
+    shield: a.defense ? a.shield : b.shield ?? a.shield,
+    down: a.down || b.down || undefined,
   };
 }
 
@@ -423,6 +440,8 @@ export function parseExchange(raw: unknown): CombatExchange | null {
     mutual: typeof r.mutual === 'string' ? r.mutual.slice(0, 80) : undefined,
     counter: r.counter === true ? true : undefined,
     rk: typeof r.rk === 'string' ? r.rk.slice(0, 80) : undefined,
+    shield: r.shield && typeof r.shield === 'object' ? { had: num((r.shield as Record<string, unknown>).had, 0, 1000), used: num((r.shield as Record<string, unknown>).used, 0, 1000) } : undefined,
+    down: r.down === true ? true : undefined,
   };
 }
 

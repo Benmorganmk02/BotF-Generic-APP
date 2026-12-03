@@ -91,6 +91,10 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
 
   const latest = useRef(char);
   latest.current = char;
+  // health at 0 takes the character out of active play on the map; healed back above 0 brings it back
+  const combatLink = useBattleCombat();
+  const hpNow = char?.hitPoints.current;
+  useEffect(() => { if (hpNow !== undefined) combatLink?.reportHp(npc.id, hpNow); }, [hpNow, npc.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const savedSig = useRef(char ? changeSig(char) : '');
   const inFlight = useRef<Promise<void> | null>(null);
   const queued = useRef(false);

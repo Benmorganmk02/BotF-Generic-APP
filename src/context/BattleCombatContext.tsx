@@ -39,6 +39,10 @@ export interface BattleCombatLink {
   foughtThisRound: (charId: string) => string[];
   /** True while it is this character's turn to act in the turn order. */
   actingNow: (charId: string) => boolean;
+  /** The shield points on this character (Shield spell), used up by attacks. */
+  shieldOf: (charId: string) => number;
+  /** A card says what its health is now: at 0 the character is down (out of active play), back above 0 it returns. */
+  reportHp: (charId: string, hp: number) => void;
   /** A card registers its sheet while it is open; returns the call that unregisters it. */
   register: (charId: string, sheet: CombatSheet) => () => void;
 }

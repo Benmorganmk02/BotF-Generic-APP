@@ -11,7 +11,8 @@ export const ELEMENT_COLORS: Record<string, string> = {
   Fire: '#ef4444', Lightning: '#facc15', Frost: '#38bdf8', Poison: '#22c55e', Arcane: '#a78bfa',
 };
 export const HEAL_COLOR = '#34d399';
-export const spellColor = (s: Pick<SpellShape, 'element' | 'isHealing'>) => (s.isHealing ? HEAL_COLOR : ELEMENT_COLORS[s.element] ?? '#a78bfa');
+export const SHIELD_COLOR = '#60a5fa';
+export const spellColor = (s: Pick<SpellShape, 'element' | 'isHealing' | 'isShield'>) => (s.isShield ? SHIELD_COLOR : s.isHealing ? HEAL_COLOR : ELEMENT_COLORS[s.element] ?? '#a78bfa');
 
 export interface Point { x: number; y: number }
 /** The map's size in metres. The spell map is GRID_W x GRID_H; the campaign battle map can be bigger. */
@@ -261,6 +262,8 @@ export interface SpellShape {
   boltName: string;
   element: string;
   isHealing: boolean;
+  /** A Shield spell: it gives shield points to allies instead of doing damage. */
+  isShield?: boolean;
   /** Mana spent on each shape modifier (0 = not active). */
   blastMana: number;
   waveConeMana: number;

@@ -332,16 +332,30 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, pla
           <g key={t.id} data-token={t.id} data-color={color} transform={`translate(${x} ${y})`} onPointerDown={e => startDrag(e, t)}
             style={{ cursor: tool === 'move' && canMove(t) ? 'grab' : undefined }}>
             <title>{shown}</title>
-            <rect width={TOKEN_SIZE} height={TOKEN_SIZE} rx={0.35} fill={color} fillOpacity={0.9} stroke="#ffffff" strokeOpacity={0.85} strokeWidth={0.08} />
-            <text x={TOKEN_SIZE / 2} y={TOKEN_SIZE / 2 + 0.28} textAnchor="middle" fontSize={0.9} fontWeight={700} fill="#ffffff" style={{ pointerEvents: 'none' }}>
-              {t.kind === 'npc' && t.num ? t.num : shown.charAt(0).toUpperCase()}
-            </text>
+            {/* a shield (Shield spell): a blue ring, with its points */}
+            {(t.shield ?? 0) > 0 && !t.down && <rect x={-0.22} y={-0.22} width={TOKEN_SIZE + 0.44} height={TOKEN_SIZE + 0.44} rx={0.55} fill="#60a5fa" fillOpacity={0.15} stroke="#60a5fa" strokeWidth={0.12} data-shield={t.shield} />}
+            <g opacity={t.down ? 0.4 : 1} data-down={t.down ? '1' : undefined}>
+              <rect width={TOKEN_SIZE} height={TOKEN_SIZE} rx={0.35} fill={t.down ? '#4b5563' : color} fillOpacity={0.9} stroke="#ffffff" strokeOpacity={0.85} strokeWidth={0.08} />
+              <text x={TOKEN_SIZE / 2} y={TOKEN_SIZE / 2 + 0.28} textAnchor="middle" fontSize={0.9} fontWeight={700} fill="#ffffff" style={{ pointerEvents: 'none' }}>
+                {t.kind === 'npc' && t.num ? t.num : shown.charAt(0).toUpperCase()}
+              </text>
+            </g>
+            {/* down at 0 health: greyed out and crossed through, out of active play */}
+            {t.down && <g style={{ pointerEvents: 'none' }} stroke="#ef4444" strokeWidth={0.14} strokeLinecap="round" opacity={0.85}>
+              <line x1={0.3} y1={0.3} x2={TOKEN_SIZE - 0.3} y2={TOKEN_SIZE - 0.3} /><line x1={TOKEN_SIZE - 0.3} y1={0.3} x2={0.3} y2={TOKEN_SIZE - 0.3} />
+            </g>}
+            {(t.shield ?? 0) > 0 && !t.down && (
+              <g style={{ pointerEvents: 'none' }}>
+                <circle cx={TOKEN_SIZE} cy={0} r={0.42} fill="#1d4ed8" stroke="#ffffff" strokeWidth={0.06} />
+                <text x={TOKEN_SIZE} y={0.16} textAnchor="middle" fontSize={0.42} fontWeight={700} fill="#ffffff">{t.shield}</text>
+              </g>
+            )}
             {named && (
               <text x={TOKEN_SIZE / 2} y={TOKEN_SIZE + 0.62} textAnchor="middle" fontSize={0.55} fill="#ffffff" stroke="#000000" strokeWidth={0.14} paintOrder="stroke" style={{ pointerEvents: 'none' }}>
-                {short(shown)}
+                {short(shown)}{t.down ? ' (down)' : ''}
               </text>
             )}
-            {showMove && named && (
+            {showMove && named && !t.down && (
               <text x={TOKEN_SIZE / 2} y={TOKEN_SIZE + 1.22} textAnchor="middle" fontSize={0.45} fill={left === 0 ? '#fca5a5' : '#e5e7eb'} stroke="#000000" strokeWidth={0.12} paintOrder="stroke" style={{ pointerEvents: 'none' }}>
                 {left} / {WALK_SPEED} m
               </text>

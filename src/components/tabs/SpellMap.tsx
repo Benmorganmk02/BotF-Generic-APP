@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  GRID_W, GRID_H, TOKEN_SIZE, coneTriangle, tokenCenter, pointInToken, chainEligible, CHAIN_RANGE, clamp, spellArea, ELEMENT_COLORS, HEAL_COLOR,
+  GRID_W, GRID_H, TOKEN_SIZE, coneTriangle, tokenCenter, pointInToken, chainEligible, CHAIN_RANGE, clamp, spellArea, ELEMENT_COLORS, HEAL_COLOR, SHIELD_COLOR,
   type Point, type Token, type Square, type SpellShape,
 } from '../../utils/spellGeometry';
 
@@ -13,6 +13,7 @@ interface Props {
   boltName: string;
   element: string;
   isHealing: boolean;
+  isShield?: boolean;
   /** Mana spent on each modifier (0 = not active). */
   blastMana: number;
   waveConeMana: number;
@@ -31,7 +32,7 @@ const px = (v: number) => v * CELL;
 
 const FOLLOW_COLOR = '#fb923c';
 
-export default function SpellMap({ boltName, element, isHealing, blastMana, waveConeMana, chainMana, followShape, followCount, followSize }: Props) {
+export default function SpellMap({ boltName, element, isHealing, isShield, blastMana, waveConeMana, chainMana, followShape, followCount, followSize }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [caster, setCaster] = useState<Token>({ id: 'caster', kind: 'caster', x: 3, y: 7 });
@@ -44,8 +45,8 @@ export default function SpellMap({ boltName, element, isHealing, blastMana, wave
   // The map starts folded away; token positions are kept while it is closed.
   const [open, setOpen] = useState(false);
 
-  const color = isHealing ? HEAL_COLOR : ELEMENT_COLORS[element] ?? '#a78bfa';
-  const shape: SpellShape = { boltName, element, isHealing, blastMana, waveConeMana, chainMana, followShape, followCount, followSize };
+  const color = isShield ? SHIELD_COLOR : isHealing ? HEAL_COLOR : ELEMENT_COLORS[element] ?? '#a78bfa';
+  const shape: SpellShape = { boltName, element, isHealing, isShield, blastMana, waveConeMana, chainMana, followShape, followCount, followSize };
   const {
     blastRadius, pool, waveRadius, chainCount, casterC, cone, squaresByKey, areas, primary, chainTargets,
     followBlastR, followHalf, followShapes, followSquares, hitIds, followHitIds, casterInArea,
@@ -260,7 +261,7 @@ export default function SpellMap({ boltName, element, isHealing, blastMana, wave
         )}
         {tokens.length > 0 && (
           <p className="text-foreground">
-            {boltName}: {enemiesHit} enem{enemiesHit === 1 ? 'y' : 'ies'} hit · {alliesHit} all{alliesHit === 1 ? 'y' : 'ies'} {isHealing ? 'reached' : 'hit'}
+            {boltName}: {enemiesHit} enem{enemiesHit === 1 ? 'y' : 'ies'} hit · {alliesHit} all{alliesHit === 1 ? 'y' : 'ies'} {isHealing || isShield ? 'reached' : 'hit'}
             {casterInArea && areas.length > 0 ? ' · you are inside the area' : ''}
           </p>
         )}

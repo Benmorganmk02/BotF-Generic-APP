@@ -1,7 +1,8 @@
 import type { GetCampaignCharactersOutputType, MapPing } from '../../lib/api/social';
 import { useState } from 'react';
 import type { BattleState, BattleToken, Drawing, EffectKind, MapEffect } from '../../utils/battle';
-import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsertEffect, removeEffect, clearEffects, addToken, removeToken, setHostile, setLabel, undoStroke, clearDrawings, defaultNpcBase, resizeBattle, resetMovement, stepMapSize, WALK_SPEED, GM_COLORS, PLAYER_COLORS } from '../../utils/battle';
+import { setDown } from '../../utils/turnOrder';
+import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsertEffect, removeEffect, clearEffects, addToken, removeToken, setHostile, setLabel, setShield, undoStroke, clearDrawings, defaultNpcBase, resizeBattle, resetMovement, stepMapSize, WALK_SPEED, GM_COLORS, PLAYER_COLORS } from '../../utils/battle';
 import BattleMap from './BattleMap';
 import { newRound } from '../../utils/turnOrder';
 import type { MapTool, MapTargeting, AttackLine, MapPlan } from './BattleMap';
@@ -110,7 +111,7 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
       {combatNote && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-foreground" aria-live="polite">{combatNote}</div>}
 
       <BattleMap battle={battle} isGM={isGM} viewerId={viewerId} spells={spells} onAim={onAim} onHop={onHop}
-        canMove={t => isGM || (t.kind === 'pc' && t.owner === viewerId)}
+        canMove={t => isGM || (t.kind === 'pc' && t.owner === viewerId && !t.down)}
         onMove={onMoveToken} plans={plans} tool={tool} drawColor={drawColor} pings={pings} onPing={onPing} onStroke={onDrawStroke}
         effectKind={fxKind} effectRadius={fxRadius} onEffect={onEffect} onEdit={onEdit} targeting={targeting} onPickTarget={onPickTarget} attackLines={attackLines} />
       {below}
@@ -182,6 +183,16 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
                       Make {t.hostile ? 'friendly' : 'hostile'}
                     </Button>
                   )}
+                  <label className="flex items-center gap-1 text-[10px] text-sky-400" title="Shield points (Shield spell): each cancels one attack success or one spell point">
+                    Shield
+                    <Input key={t.shield ?? 0} type="number" min={0} defaultValue={t.shield ?? 0} aria-label={`Shield points on ${t.name}`} className="h-6 w-11 text-[11px] text-center px-1"
+                      onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+                      onBlur={e => { const v = Math.max(0, parseInt(e.target.value) || 0); if (v !== (t.shield ?? 0)) onChange(setShield(battle, t.id, v)); }} />
+                  </label>
+                  <Button size="sm" variant={t.down ? 'secondary' : 'outline'} className="h-6 text-[11px] px-2" onClick={() => onChange(setDown(battle, t.id, !t.down))}
+                    title={t.down ? 'Put it back in active play' : 'Take it out of active play (as at 0 health); it stays on the map and in the campaign'}>
+                    {t.down ? 'Back in play' : 'Down'}
+                  </Button>
                   <Button size="icon" variant="ghost" className="h-6 w-6 max-sm:ml-auto" onClick={() => onChange(removeToken(battle, t.id))} aria-label={`Remove ${t.name} from the map`} title="Take off the map (the character is kept)"><X className="h-3 w-3" /></Button>
                 </div>
               ))}

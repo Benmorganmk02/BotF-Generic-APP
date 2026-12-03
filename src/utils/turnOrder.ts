@@ -40,7 +40,7 @@ export interface TurnState {
 /** Everyone in the order, highest initiative first (the Act order). */
 export function actOrder(b: BattleState): BattleToken[] {
   const init = b.turns?.init ?? {};
-  return b.tokens.filter(t => init[t.id]).sort((a, c) => {
+  return b.tokens.filter(t => init[t.id] && !t.down).sort((a, c) => {
     const x = init[a.id], y = init[c.id];
     return y.v - x.v || y.tb - x.tb || a.name.localeCompare(c.name);
   });
@@ -48,7 +48,7 @@ export function actOrder(b: BattleState): BattleToken[] {
 /** The order for a phase: Declare is the Act order backwards (lowest first). */
 export const phaseOrder = (b: BattleState, phase: TurnPhase): BattleToken[] => (phase === 'declare' ? [...actOrder(b)].reverse() : actOrder(b));
 /** Tokens on the map that have no initiative yet. */
-export const missingInitiative = (b: BattleState): BattleToken[] => b.tokens.filter(t => !b.turns?.init[t.id]);
+export const missingInitiative = (b: BattleState): BattleToken[] => b.tokens.filter(t => !t.down && !b.turns?.init[t.id]);
 
 /** Sets initiative for some tokens (keeping the rest). Starts the order at round 1, Declare, if it was not running. */
 export function setInitiative(b: BattleState, values: Record<string, Initiative>): BattleState {
@@ -84,6 +84,19 @@ export function prevStep(b: BattleState): BattleState {
   if (i > 0) return { ...b, turns: { ...t, currentId: order[i - 1].id } };
   if (t.phase === 'act') { const d = phaseOrder(b, 'declare'); return { ...b, turns: { ...t, phase: 'declare', currentId: d[d.length - 1]?.id } }; }
   return b;
+}
+
+/** A character at 0 health is down: out of active play (skipped in the order, not a target), greyed out on the map.
+ * It keeps its initiative, so bringing it back puts it in its old place. */
+export function setDown(b: BattleState, id: string, down: boolean): BattleState {
+  const tok = b.tokens.find(t => t.id === id);
+  if (!tok || !!tok.down === down) return b;
+  // a character going down on its own step hands the step on first
+  const before = down && b.turns?.currentId === id ? nextStep(b) : b;
+  const next: BattleState = { ...before, tokens: before.tokens.map(t => (t.id === id ? { ...t, down: down || undefined, ...(down ? { shield: undefined } : {}) } : t)) };
+  if (next.turns && next.turns.currentId === id && down) next.turns = { ...next.turns, currentId: phaseOrder(next, next.turns.phase)[0]?.id };
+  if (next.turns && !down && next.turns.phase !== 'move' && !next.turns.currentId) next.turns = { ...next.turns, currentId: phaseOrder(next, next.turns.phase)[0]?.id };
+  return next;
 }
 
 /** Takes a token out of the order (it stays on the map). */
@@ -127,7 +140,7 @@ export function meleeAttackersOf(b: BattleState | null, id: string): string[] {
   const decl = b?.combat !== false ? b?.turns?.decl : undefined;
   if (!decl) return [];
   return Object.entries(decl).filter(([who, d]) => who !== id && d.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(id)
-    && b!.tokens.some(t => t.id === who)).map(([who]) => who);
+    && b!.tokens.some(t => t.id === who && !t.down)).map(([who]) => who);
 }
 /** Everyone a character counts as fighting: who it targets, plus everyone attacking it in melee. */
 export const engagedWith = (b: BattleState | null, id: string, targets: string[]): string[] => [...new Set([...targets, ...meleeAttackersOf(b, id)])];

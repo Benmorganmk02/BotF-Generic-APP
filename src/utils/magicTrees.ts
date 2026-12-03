@@ -125,12 +125,9 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       id: 'shield',
       name: 'Shield',
       element: 'Arcane',
-      isModifier: true,
-      modifierManaCost: 1,
-      modifierEffect: 'Details TBD',
-      modifierScaling: 'Details TBD',
+      isBolt: true,
       requiresAbilityId: 'arcane_bolt',
-      description: 'Requires Arcane Bolt. Shield details are pending — placeholder ability.',
+      description: 'Requires Arcane Bolt. Its own spell: costs 1 mana for 1 shield point, and each extra mana adds 1 more. Each point cancels one success of an attack, or one point of a magic attack (6 damage), and is used up doing it, so the shield is a pool that breaks when it runs out. Shaped with Blast or Wave / Cone, it becomes an area shield.',
     },
     // ── Molding ──
     {

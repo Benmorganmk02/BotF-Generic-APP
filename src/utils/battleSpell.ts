@@ -17,8 +17,24 @@ export function spellTokens(b: BattleState, casterId: string): { caster: Token; 
   const mine = side(me);
   return {
     caster: { id: me.id, kind: 'caster', x: me.x, y: me.y },
-    tokens: b.tokens.filter(t => t.id !== casterId).map(t => ({ id: t.id, kind: side(t) === mine ? 'ally' : 'enemy', x: t.x, y: t.y })),
+    tokens: b.tokens.filter(t => t.id !== casterId && !t.down).map(t => ({ id: t.id, kind: side(t) === mine ? 'ally' : 'enemy', x: t.x, y: t.y })),
   };
+}
+
+/** Who a Shield spell protects: an area shield covers the caster's side inside it (the caster too, if inside); a
+ * plain one goes on the ally it is aimed at, or on the caster when aimed at itself. */
+export function shieldRecipients(b: BattleState, casterId: string, area: SpellArea, aim: Point): string[] {
+  const st = spellTokens(b, casterId);
+  if (!st) return [];
+  const allies = new Set(st.tokens.filter(t => t.kind === 'ally').map(t => t.id));
+  const shaped = area.areas.length > 0 || area.followSquares.size > 0;
+  if (!shaped) {
+    if (area.primary) return allies.has(area.primary.id) ? [area.primary.id] : [];
+    return pointInToken(aim, st.caster) ? [casterId] : [];
+  }
+  const out = [...area.hitIds].filter(id => allies.has(id));
+  if (area.casterInArea) out.push(casterId);
+  return out;
 }
 
 /** Where the crosshair starts when a spell is first aimed: on the nearest enemy, or a few metres in front of the caster. */
@@ -80,7 +96,7 @@ export function parseSpellCast(raw: unknown): SpellCast | null {
     id: r.id.slice(0, 40), senderId: str(r.senderId, 80), casterId: r.casterId.slice(0, 80), from, aim,
     hops: Array.isArray(r.hops) ? r.hops.slice(0, 40).map(h => (typeof h === 'string' ? h.slice(0, 80) : undefined)) : [],
     shape: {
-      boltName: str(s.boltName, 40) || 'Spell', element: str(s.element, 20), isHealing: !!s.isHealing,
+      boltName: str(s.boltName, 40) || 'Spell', element: str(s.element, 20), isHealing: !!s.isHealing, ...(s.isShield ? { isShield: true } : {}),
       blastMana: num(s.blastMana, 0, 30), waveConeMana: num(s.waveConeMana, 0, 30), chainMana: num(s.chainMana, 0, 15),
       followShape: follow, followCount: num(s.followCount, 0, 40), followSize: num(s.followSize, 0, 5),
     },

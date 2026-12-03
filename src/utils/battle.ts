@@ -28,6 +28,11 @@ export interface BattleToken {
   y: number;
   /** Metres walked this turn (a character walks WALK_SPEED metres per turn). */
   moved?: number;
+  /** Shield points on it (from a Shield spell): each one cancels one success of an attack, or one point of a spell
+   * (6 damage), and is used up doing it. */
+  shield?: number;
+  /** Down at 0 health: greyed out on the map and out of active play (no turns, not a target). It stays in the campaign. */
+  down?: boolean;
 }
 
 /** A freehand line the GM drew on the map (grid coordinates, in metres). */
@@ -218,6 +223,17 @@ export const resizeBattle = (b: BattleState, cols: number, rows: number): Battle
   ...b, cols, rows,
   tokens: b.tokens.map(t => ({ ...t, x: clamp(t.x, 0, cols - TOKEN_SIZE), y: clamp(t.y, 0, rows - TOKEN_SIZE) })),
 });
+/** Sets a token's shield points (0 takes the shield away). */
+export const setShield = (b: BattleState, id: string, n: number): BattleState => ({
+  ...b, tokens: b.tokens.map(t => (t.id === id ? { ...t, shield: Math.max(0, Math.round(n)) || undefined } : t)),
+});
+/** Shield points cast on some tokens: they add to what each one already has (first guess: shields stack). */
+export const addShield = (b: BattleState, ids: Iterable<string>, n: number): BattleState => {
+  const set = new Set(ids);
+  return { ...b, tokens: b.tokens.map(t => (set.has(t.id) ? { ...t, shield: Math.max(0, (t.shield ?? 0) + Math.round(n)) || undefined } : t)) };
+};
+/** Every shield on the map goes away (combat ended). */
+export const clearShields = (b: BattleState): BattleState => ({ ...b, tokens: b.tokens.map(t => (t.shield ? { ...t, shield: undefined } : t)) });
 export const removeToken = (b: BattleState, id: string): BattleState => ({ ...b, tokens: b.tokens.filter(t => t.id !== id) });
 /** GM: the name players see on an NPC's token, in front of its number ('' goes back to Enemy / Ally). */
 export const setLabel = (b: BattleState, id: string, label: string): BattleState => ({

@@ -19,16 +19,16 @@ import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
 import TurnOrder from '../components/campaign/TurnOrder';
-import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep } from '../utils/turnOrder';
+import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep, setDown } from '../utils/turnOrder';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
-import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED, movementLeft } from '../utils/battle';
+import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED, movementLeft, setShield, addShield, clearShields } from '../utils/battle';
 import type { Drawing, MapEffect } from '../utils/battle';
 import type { BattleState } from '../utils/battle';
 import { usePersistedState } from '../utils/usePersistedState';
 import { BattleSpellProvider } from '../context/BattleSpellContext';
 import type { BattleSpellLink } from '../context/BattleSpellContext';
-import { battleSpellArea, spellTokens, startingAim, tokenAt } from '../utils/battleSpell';
+import { battleSpellArea, shieldRecipients, spellTokens, startingAim, tokenAt } from '../utils/battleSpell';
 import type { SpellCast } from '../utils/battleSpell';
 import { chainEligible, spellColor } from '../utils/spellGeometry';
 import type { Point, SpellShape } from '../utils/spellGeometry';
@@ -38,7 +38,7 @@ import CombatLog from '../components/campaign/CombatLog';
 import type { AttackLine } from '../components/campaign/BattleMap';
 import { BattleCombatProvider } from '../context/BattleCombatContext';
 import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
-import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, targetsInReach, tokenGap } from '../utils/combat';
+import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, spellPoints, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption, RollRecord } from '../utils/combat';
 import type { Advantage } from '../context/DiceRollContext';
 import type { Character } from '../types/character';
@@ -682,6 +682,13 @@ export default function CampaignPage() {
     showCast(s);
     const b = battleRef.current;
     if (!b) return;
+    if (s.shape.isShield) {
+      gainShield.current(s);
+      const nm = (id: string) => { const t = b.tokens.find(k => k.id === id); return t ? tokenName(t, user?.id ?? '', !!dataRef.current?.campaign.isGM) : null; };
+      const on = s.hitIds.map(nm).filter(Boolean);
+      toast(`${nm(s.casterId) ?? 'Someone'} cast ${s.label}`, { description: on.length ? `${s.amount} shield point${s.amount === 1 ? '' : 's'} on ${on.join(', ')}.` : 'It covered nobody.', duration: 8000 });
+      return;
+    }
     const me = user?.id ?? '';
     const gm = !!dataRef.current?.campaign.isGM;
     const nameOf = (id: string) => { const t = b.tokens.find(k => k.id === id); return t ? tokenName(t, me, gm) : null; };
@@ -692,6 +699,8 @@ export default function CampaignPage() {
       duration: 8000,
     });
   }, [showCast, user?.id]);
+  /** A Shield spell went off: its points go on everyone it covers (the GM's screen saves it; others show it at once). */
+  const gainShield = useRef<(s: SpellCast) => void>(() => {});
   const onRemoteCombat = useRef<(x: CombatExchange) => void>(() => {});
   const onCombatMsg = useCallback((x: CombatExchange) => onRemoteCombat.current(x), []);
   const onRemoteDeclare = useRef<(m: DeclareMessage) => void>(() => {});
@@ -836,39 +845,47 @@ export default function CampaignPage() {
     setHops(o => { const n = [...o]; n[index] = ok ? target!.id : undefined; return n; });
   };
   // The spell is cast: it goes off on this map at once and on everyone else's over Realtime
-  const castSpell = (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string; attackDice?: number }) => {
+  const castSpell = (casterId: string, shape: SpellShape, info: { label: string; amount: number; mana: string }) => {
     const b = battleRef.current;
     const me = b?.tokens.find(t => t.id === casterId);
     const area = b && me && aimingRef.current?.casterId === casterId ? battleSpellArea(b, casterId, shape, aim, hops) : null;
     if (!b || !me || !area) { toast.success(`Cast ${info.label}`, { description: info.mana }); return; }
+    if (me.down) { toast.error('Down at 0 health', { description: 'A character that is down cannot cast on the map.' }); return; }
     // casting a spell on the map uses the caster's action, like an attack (when its turn tracker is in combat)
     if (b.combat !== false) sheets.current.get(casterId)?.spendAction?.();
+    const gm = !!dataRef.current?.campaign.isGM;
+    // a Shield spell: its points go on the allies it covers (not an attack)
+    const hitList = shape.isShield ? shieldRecipients(b, casterId, area, aim) : [...area.hitIds];
     const s: SpellCast = {
       id: Math.random().toString(36).slice(2, 10), senderId: user?.id ?? '', casterId, from: { x: me.x, y: me.y }, aim, hops,
-      shape, hitIds: [...area.hitIds], amount: info.amount, label: info.label,
+      shape, hitIds: hitList, amount: info.amount, label: info.label,
     };
     showCast(s);
     pingChannel.current?.sendSpell(s);
-    const gm = !!dataRef.current?.campaign.isGM;
+    if (shape.isShield) {
+      gainShield.current(s);
+      const names = hitList.map(id => { const t = b.tokens.find(k => k.id === id); return t ? tokenName(t, user?.id ?? '', gm) : null; }).filter(Boolean);
+      toast.success(`Cast ${info.label}`, { description: `${names.length ? `${info.amount} shield point${info.amount === 1 ? '' : 's'} on ${names.join(', ')}` : 'It covered nobody'}. ${info.mana}.`, duration: 8000 });
+      return;
+    }
     const hitTokens = b.tokens.filter(t => area.hitIds.has(t.id) && t.id !== casterId);
     const names = hitTokens.map(t => tokenName(t, user?.id ?? '', gm));
-    // A damaging spell is an attack on everyone it hits (with dodge and resist switched off, it simply lands on them)
-    const contested = !shape.isHealing && info.amount > 0 && hitTokens.length > 0 && ((info.attackDice ?? 0) > 0 || !(DODGE_ENABLED || RESIST_ENABLED));
-    const r = contested ? rollPool(info.attackDice ?? 0) : null;
-    if (r) {
+    // A damaging spell is an attack on everyone it hits. It has no attack roll (the magic roll went into its mana): its
+    // strength is its points, one per 6 damage. A shield, or a defense roll while Resist is switched on, cancels points.
+    const points = spellPoints(info.amount);
+    if (!shape.isHealing && info.amount > 0) {
       for (const t of hitTokens) {
         const ex: CombatExchange = {
           id: newExchangeId(), at: Date.now(), senderId: meId, attackerId: casterId, targetId: t.id, kind: 'magic', gap: tokenGap(me, t),
-          attack: { name: info.label, dice: info.attackDice ?? 0, rolls: r.dice, successes: r.successes, threshold: r.threshold },
+          attack: { name: info.label, dice: 0, rolls: [], successes: points, threshold: 4 },
           damage: { kind: 'fixed', sides: 6, count: 1, mult: 1, amount: info.amount, label: `${info.amount} damage` }, location: DEFAULT_LOCATION, stage: 'defend',
         };
-        // dodging and resisting spells are off for now: the spell lands on everyone it hits
-        if (!DODGE_ENABLED && !RESIST_ENABLED) upsertExchange(resolveDefense(ex, { name: 'No defense roll (dodge and resist are off)', dice: 0, rolls: [], successes: 0, threshold: 4, by: 'none' }, 0), true);
+        if (!DODGE_ENABLED && !RESIST_ENABLED) upsertExchange(resolveDefense(ex, { name: 'No defense roll (dodge and resist are off)', dice: 0, rolls: [], successes: 0, threshold: 4, by: 'none' }, 0, shieldOf(t.id)), true);
         else startAttack(ex);
       }
     }
     toast.success(`Cast ${info.label}`, {
-      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage`} to ${names.join(', ')}` : 'It hit nobody'}${r && (DODGE_ENABLED || RESIST_ENABLED) ? ` if they fail to defend (spell attack: ${r.successes} successes)` : ''}. ${info.mana}. Everyone on the map saw it.`,
+      description: `${names.length ? `${shape.isHealing ? `Heals ${info.amount} HP` : `${info.amount} damage (${points} point${points === 1 ? '' : 's'})`} to ${names.join(', ')}` : 'It hit nobody'}${!shape.isHealing && (DODGE_ENABLED || RESIST_ENABLED) ? ', less what they defend' : ''}. ${info.mana}. Everyone on the map saw it.`,
       duration: 8000,
     });
   };
@@ -877,6 +894,50 @@ export default function CampaignPage() {
   const meId = user?.id ?? '';
   const amGM = () => !!dataRef.current?.campaign.isGM;
   const tokenOf = (id: string) => battleRef.current?.tokens.find(t => t.id === id);
+  /** The shield points on a character's token (Shield spell). */
+  const shieldOf = (id: string) => tokenOf(id)?.shield ?? 0;
+  /** A change to the map that is not a move: the GM's screen saves it; a player's screen shows it at once until the
+   * GM's saved copy comes back (the GM's screen makes the same change). */
+  const changeBattle = (f: (b: BattleState) => BattleState) => {
+    const cur = battleRef.current;
+    if (!cur) return;
+    if (amGM()) updateBattle(f(cur));
+    else { applyBattle(prev => (prev ? f(prev) : prev)); lastWrite.current = Date.now(); }
+  };
+  const shieldSpent = useRef(new Set<string>());
+  const downSeen = useRef(new Set<string>());
+  gainShield.current = (sc: SpellCast) => {
+    if (!sc.hitIds.length || sc.amount <= 0) return;
+    // the GM's screen saves it; the caster's screen shows it at once (other screens wait for the GM's saved copy)
+    if (!amGM() && sc.senderId !== meId) return;
+    changeBattle(b => addShield(b, sc.hitIds, sc.amount));
+  };
+  /** Health as a card on this screen shows it: a change to 0 or below takes the character out of play, a change back
+   * above 0 brings it back (only on a change, so a stale copy never undoes a hit). */
+  const lastHp = useRef(new Map<string, number>());
+  const reportHp = (id: string, hp: number, from = 'card') => {
+    const key = `${from}:${id}`;
+    const prev = lastHp.current.get(key);
+    lastHp.current.set(key, hp);
+    if (prev === undefined) { if (hp <= 0) markDown(id, true); return; }
+    if (prev !== hp && (prev > 0) !== (hp > 0)) markDown(id, hp <= 0);
+  };
+  // The GM's screen also watches the saved copies (a player's character healed or hurt on the player's own sheet)
+  useEffect(() => {
+    if (!data?.campaign.isGM) return;
+    for (const row of data.characters) {
+      try { const hp = (JSON.parse(row.data) as Character).hitPoints?.current; if (typeof hp === 'number') reportHp(row.id, hp, 'saved'); } catch { /* not a sheet */ }
+    }
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Down at 0 health (or back up): the GM's screen takes the character out of active play, or puts it back. */
+  const markDown = (id: string, down: boolean) => {
+    const cur = battleRef.current;
+    const t = cur?.tokens.find(k => k.id === id);
+    if (!cur || !t || !!t.down === down || !amGM()) return;
+    updateBattle(setDown(cur, id, down));
+    if (down) toast.warning(`${charName(id)} is down`, { description: 'At 0 health: greyed out on the map and out of the turn order. It stays in the campaign.' });
+    else toast.success(`${charName(id)} is back in play`);
+  };
   /** The screen that runs the target takes its hit and rolls its defense: the GM for an NPC, the player for their own character. */
   const runsTarget = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t ? amGM() : t.kind === 'npc' ? amGM() : t.owner === meId; };
   const charName = (id: string) => { const t = tokenOf(id); return t ? tokenName(t, meId, amGM()) : 'Someone'; };
@@ -894,8 +955,17 @@ export default function CampaignPage() {
       next = { ...next, applied: sheet
         ? { auto: true, note: sheet.takeHit(next) }
         : { auto: false, note: `${charName(next.targetId)}'s card is not open on the screen that runs it: change their health by hand.` } };
+      // at 0 health it is down: out of active play (the GM's screen greys it out on the map)
+      if (sheet && (sheet.getChar()?.hitPoints.current ?? 1) <= 0) next = { ...next, down: true };
       send = true;
     }
+    // its shield points were used up: take them off the token (once per attack, on every screen; the GM's saves it)
+    if (next.shield && next.shield.used > 0 && !shieldSpent.current.has(next.id) && (amGM() || send)) {
+      shieldSpent.current.add(next.id);
+      const used = next.shield.used, tid = next.targetId;
+      changeBattle(b => setShield(b, tid, (b.tokens.find(t => t.id === tid)?.shield ?? 0) - used));
+    }
+    if (next.down && !downSeen.current.has(next.id)) { downSeen.current.add(next.id); markDown(next.targetId, true); }
     const list = [...exRef.current.filter(e => e.id !== next.id), next].sort((a, b) => a.at - b.at).slice(-12);
     exRef.current = list;
     setExchanges(list);
@@ -914,6 +984,7 @@ export default function CampaignPage() {
     return undefined;
   };
   const startAttack = (ex0: CombatExchange) => {
+    if (tokenOf(ex0.attackerId)?.down) { toast.error(`${charName(ex0.attackerId)} is down`, { description: 'At 0 health it is out of active play.' }); return; }
     // an attacker that already made its melee roll this round uses it again
     const own = ex0.kind === 'melee' ? meleeRollOf(ex0.attackerId) : undefined;
     const ex = own ? { ...ex0, attack: { ...ex0.attack, dice: own.dice, rolls: own.rolls, successes: own.successes, threshold: own.threshold } } : ex0;
@@ -961,7 +1032,7 @@ export default function CampaignPage() {
     return k ? exRef.current.filter(e => e.mutual === k && !e.counter && e.targetId === id).map(e => e.attackerId) : [];
   };
   const settleDefense = (ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, melee: boolean) => {
-    let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location));
+    let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location), shieldOf(ex.targetId));
     const d = battleRef.current?.turns?.decl?.[ex.targetId];
     const key = roundKey();
     // a defender that already made its melee attack on this attacker this round has used its roll: it just defends
@@ -974,7 +1045,7 @@ export default function CampaignPage() {
           id: newExchangeId(), at: Date.now(), senderId: meId, attackerId: ex.targetId, targetId: ex.attackerId, kind: 'melee', gap: ex.gap,
           attack: { name: `${opt.name} (its defense roll)`, dice: defense.dice, rolls: defense.rolls, successes: defense.successes, threshold: defense.threshold },
           damage: opt.damage, location: DEFAULT_LOCATION, stage: 'defend', counter: true, mutual: key, rk: key,
-        }, { ...ex.attack, by: 'roll' }, armorAt(sheetOf(ex.attackerId), DEFAULT_LOCATION));
+        }, { ...ex.attack, by: 'roll' }, armorAt(sheetOf(ex.attackerId), DEFAULT_LOCATION), shieldOf(ex.attackerId));
         upsertExchange(done, true);
         upsertExchange(counter, true);
         toast.success(`${charName(ex.targetId)} wins the exchange`, { description: `Its defense roll was its attack: ${defense.successes - ex.attack.successes} extra successes go against ${charName(ex.attackerId)}. Roll its damage under the map.`, duration: 8000 });
@@ -1100,17 +1171,17 @@ export default function CampaignPage() {
   const openMap = () => { updateBattle(openedBattle(false)); toast.success('Map opened. Add NPCs from the Map panel.'); };
   const startCombat = () => {
     const next = { ...openedBattle(true), turns: undefined, round: undefined, startedAt: new Date().toISOString() };
-    updateBattle(resetMovement(next)); // a fresh 10 m for everyone
+    updateBattle(clearShields(resetMovement(next))); // a fresh 10 m for everyone
     toast.success('Combat started. Add NPCs to the map, then roll initiative in Turn order.');
   };
   const endCombat = () => {
     if (!battle) return;
-    updateBattle(resetMovement({ ...battle, combat: false, turns: undefined }));
+    updateBattle(clearShields(resetMovement({ ...battle, combat: false, turns: undefined })));
     toast.info('Combat ended. The map stays open; use Exit map to close it.');
   };
   const exitMap = () => {
     if (!battle) return;
-    updateBattle({ ...battle, active: false, combat: false, turns: undefined });
+    updateBattle(clearShields({ ...battle, active: false, combat: false, turns: undefined }));
     toast.info('Map closed. The tokens and drawings are kept for next time.');
   };
 
@@ -1136,7 +1207,7 @@ export default function CampaignPage() {
   useEffect(() => {
     const b = battle;
     if (!b?.turns || b.turns.phase !== 'move' || b.combat === false || !data?.campaign.isGM) return;
-    const inOrder = b.tokens.filter(t => b.turns!.init[t.id]);
+    const inOrder = b.tokens.filter(t => b.turns!.init[t.id] && !t.down);
     if (inOrder.length && inOrder.every(t => movementLeft(t) === 0)) updateBattle(nextStep(b));
   }, [battle]); // eslint-disable-line react-hooks/exhaustive-deps
   const firstRound = useRef(turnRound);
@@ -1230,7 +1301,8 @@ export default function CampaignPage() {
   const spellNote = aiming && spellHits ? (
     <>
       <span className="font-semibold">{nameOf(aiming.casterId)}</span> is aiming {aiming.shape.boltName}: drag the crosshair{aimArea?.chainTargets.length ? ' (and the numbered Chain markers)' : ''}.{' '}
-      {aiming.shape.isHealing ? 'Reaches' : 'Hits'}: {spellHits.enemies.length || spellHits.allies.length ? [...spellHits.enemies, ...spellHits.allies.map(n => `${n} (ally)`)].join(', ') : 'nobody yet'}.
+      {aiming.shape.isShield && aimArea && battle ? <>Shields: {(() => { const ids = shieldRecipients(battle, aiming.casterId, aimArea, aim); return ids.length ? ids.map(nameOf).join(', ') : 'nobody yet (aim at an ally or at yourself)'; })()}.</>
+        : <>{aiming.shape.isHealing ? 'Reaches' : 'Hits'}: {spellHits.enemies.length || spellHits.allies.length ? [...spellHits.enemies, ...spellHits.allies.map(n => `${n} (ally)`)].join(', ') : 'nobody yet'}.</>}
       <span className="text-muted-foreground"> Cast it from the Magic tab of {nameOf(aiming.casterId)} below. Only you see this until it is cast.</span>
     </>
   ) : null;
@@ -1253,13 +1325,15 @@ export default function CampaignPage() {
   const combatLink: BattleCombatLink = {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
     meleeAttackers: id => meleeAttackersOf(battle, id),
+    shieldOf: id => battle?.tokens.find(t => t.id === id)?.shield ?? 0,
+    reportHp,
     foughtThisRound: foughtWith,
     meleeRoll: meleeRollOf,
     declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
     actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
   };
   // a tap on a token adds it to the attack's targets, or takes it off again
-  const pickTarget = (id: string) => setTargeting(t => (t && t.attackerId !== id ? { ...t, targetIds: t.targetIds.includes(id) ? t.targetIds.filter(k => k !== id) : [...t.targetIds, id] } : t));
+  const pickTarget = (id: string) => battle?.tokens.find(k => k.id === id)?.down ? undefined : setTargeting(t => (t && t.attackerId !== id ? { ...t, targetIds: t.targetIds.includes(id) ? t.targetIds.filter(k => k !== id) : [...t.targetIds, id] } : t));
 
   return (
     <div className="min-h-screen bg-background">

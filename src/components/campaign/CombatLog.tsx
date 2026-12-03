@@ -48,10 +48,10 @@ function DefensePicker({ options, onRoll }: { options: DefenseOption[]; onRoll: 
 /** A short result for the one-line view: "Hit, 12 dmg torso", "Miss", "Waiting for defense"... */
 function shortResult(ex: CombatExchange, whom: string): { text: string; tone: string } {
   if (ex.stage === 'defend') return { text: `waiting for ${whom}'s defense`, tone: 'text-amber-500' };
-  if (!ex.outcome?.hit) return { text: ex.kind === 'magic' ? 'avoided' : 'miss', tone: 'text-muted-foreground' };
+  if (!ex.outcome?.hit) return { text: ex.shield ? 'blocked by shield' : ex.kind === 'magic' ? 'avoided' : 'miss', tone: ex.shield ? 'text-sky-400' : 'text-muted-foreground' };
   if (ex.stage === 'damage') return { text: 'hit, waiting for damage', tone: 'text-amber-500' };
   const dmg = ex.dmg ? (ex.dmg.total > 0 ? `${ex.dmg.total} dmg${ex.dmg.location ? ` ${INJURY_LOCATION_LABELS[ex.dmg.location].toLowerCase()}` : ''}` : 'no damage') : 'hit';
-  return { text: ex.dmg ? `hit, ${dmg}` : dmg, tone: 'text-destructive' };
+  return { text: `${ex.dmg ? `hit, ${dmg}` : dmg}${ex.down ? ', down' : ''}`, tone: 'text-destructive' };
 }
 
 function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, needsMe, onDefend, onTyped, onDamage, onDismiss }: {
@@ -89,9 +89,12 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, needs
         <button onClick={onDismiss} className="text-muted-foreground hover:text-foreground" aria-label="Hide this attack" title="Hide this attack (only on your screen)"><X className="h-3.5 w-3.5" /></button>
       </div>
       {ex.difficulty && <p className="text-muted-foreground">Difficulty to hit: <span className="font-semibold text-foreground">{ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add}</span>{ex.stage === 'defend' ? '. The target can raise it.' : ''}</p>}
-      <p className="flex items-center gap-1.5 flex-wrap"><span className="text-muted-foreground">Attack:</span> <span className="font-bold text-foreground">{ex.attack.successes} successes</span> <span className="text-muted-foreground">({ex.attack.dice}d6)</span> <DiceRow r={ex.attack} /></p>
+      {ex.kind === 'magic'
+        ? <p className="flex items-center gap-1.5 flex-wrap"><span className="text-muted-foreground">Spell:</span> <span className="font-bold text-foreground">{ex.attack.successes} point{ex.attack.successes === 1 ? '' : 's'}</span> <span className="text-muted-foreground">({ex.damage.amount ?? 0} damage, no attack roll)</span></p>
+        : <p className="flex items-center gap-1.5 flex-wrap"><span className="text-muted-foreground">Attack:</span> <span className="font-bold text-foreground">{ex.attack.successes} successes</span> <span className="text-muted-foreground">({ex.attack.dice}d6)</span> <DiceRow r={ex.attack} /></p>}
+      {ex.shield && <p className="text-sky-400">{whom}'s shield cancelled {ex.shield.used} {ex.kind === 'magic' ? (ex.shield.used === 1 ? 'point' : 'points') : (ex.shield.used === 1 ? 'success' : 'successes')} ({ex.shield.had - ex.shield.used > 0 ? `${ex.shield.had - ex.shield.used} shield left` : 'the shield broke'}).</p>}
 
-      {ex.defense ? (
+      {ex.defense && !(ex.kind === 'magic' && ex.defense.by === 'none') ? (
         <p className="flex items-center gap-1.5 flex-wrap"><span className="text-muted-foreground">Defense:</span>
           {ex.defense.by === 'none' ? <span className="text-foreground">none</span> : <>
             <span className="font-bold text-foreground">{ex.defense.successes} successes</span>
@@ -121,7 +124,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, needs
       {ex.outcome && (
         <p className={`font-semibold ${ex.outcome.hit ? 'text-destructive' : 'text-muted-foreground'}`}>
           {ex.kind === 'magic'
-            ? ex.outcome.hit ? 'The spell lands.' : `${whom} avoided it.`
+            ? ex.outcome.hit ? `The spell lands: ${ex.outcome.net} point${ex.outcome.net === 1 ? '' : 's'} get${ex.outcome.net === 1 ? 's' : ''} through.` : ex.shield ? 'The shield stopped all of it.' : `${whom} avoided it.`
             : !ex.outcome.hit
               ? ex.outcome.challenge !== undefined ? `Miss: it needed more than ${ex.outcome.challenge} success${ex.outcome.challenge === 1 ? '' : 'es'}.` : `No hit: equal or fewer successes than ${whom}'s.`
               : `${ex.outcome.tier ? `${hitTierLabel(ex.outcome.tier)}! ` : 'Hit! '}Won by ${ex.outcome.net}${ex.outcome.challenge !== undefined ? ` over ${ex.outcome.challenge}` : ''}. ${ex.outcome.armor ? `Armor ${ex.outcome.armor}: ${ex.outcome.through > 0 ? `${ex.outcome.through} get${ex.outcome.through === 1 ? 's' : ''} through.` : 'it stops the damage but is worn down.'}` : 'No armor there.'}`}
@@ -141,7 +144,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, needs
       )}
       {ex.stage === 'done' && (
         ex.applied
-          ? <p className={ex.applied.auto ? 'text-emerald-500' : 'text-amber-500'}>{ex.applied.auto ? `${whom}'s sheet took it: ${ex.applied.note}.` : ex.applied.note}</p>
+          ? <p className={ex.applied.auto ? 'text-emerald-500' : 'text-amber-500'}>{ex.applied.auto ? `${whom}'s sheet took it: ${ex.applied.note}.` : ex.applied.note}{ex.down ? <span className="text-destructive font-semibold"> {whom} is down.</span> : null}</p>
           : <p className="text-muted-foreground italic">Waiting for {applierName} to take it on {whom}'s sheet (change health by hand if they are away).</p>
       )}
     </div>

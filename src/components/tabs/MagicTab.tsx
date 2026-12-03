@@ -20,7 +20,7 @@ import { toast } from 'sonner';
 import {
   ChevronDown, ChevronRight, CheckCircle2, Lock, Unlock, Circle,
   Flame, Zap, Snowflake, Skull, Sparkles, Brain, Hammer,
-  Minus, Plus, Heart, ScrollText,
+  Minus, Plus, Heart, ScrollText, Shield as ShieldIcon,
 } from 'lucide-react';
 
 // ── Icon mapping ──────────────────────────────────────────────────────────────
@@ -81,8 +81,6 @@ function computeModEffect(modId: string, manaSpent: number): string {
       const waveRadius = 2 + extra;
       return `Wave: ${waveRadius} m out from you (marker on you = 360°) · Cone: ${16 + extra * 4} m total, where the marker reaches sets the length and the rest is the width at the end (at least 2 m wide)`;
     }
-    case 'shield':
-      return 'Shield effect (details TBD)';
     case 'storm':
       return 'Massive elemental storm (details TBD)';
     default:
@@ -173,12 +171,15 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
 
   const selectedBolt = bolts.find(b => b.id === selectedBoltId);
   const isHealing = selectedBoltId === 'healing';
+  // Shield is its own spell: shield points instead of damage; Blast or Wave / Cone make it an area shield (no Chain)
+  const isShield = selectedBoltId === 'shield';
   const unlockedModifiers = modifiers.filter(m => takenIds.has(m.id));
 
   // Spell Molding: with no levels a bolt can only be empowered; level 1 allows one shape at a time; level 2+ several.
   const SHAPE_IDS = ['blast', 'chain', 'wave_cone'];
   const moldingLevel = takenIds.has('spell_molding_3') ? 3 : takenIds.has('spell_molding_2') ? 2 : takenIds.has('spell_molding_1') ? 1 : 0;
   const activeModifiers: Record<string, number> = { ...rawModifiers };
+  if (isShield) delete activeModifiers['chain'];
   if (moldingLevel === 0) SHAPE_IDS.forEach(id => delete activeModifiers[id]);
   else if (moldingLevel === 1) {
     const keep = SHAPE_IDS.find(id => (activeModifiers[id] ?? 0) > 0);
@@ -215,14 +216,16 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
 
   // Calculate totals
   const baseMana = selectedBolt ? 1 : 0;
-  const baseDmg = selectedBolt ? 6 : 0;
-  const empowerDmg = empowerMana * 6;
+  // a Shield is 1 point for its mana and 1 more per mana of empowerment; the bolts do 6 (damage or healing) per mana
+  const perMana = isShield ? 1 : 6;
+  const baseDmg = selectedBolt ? perMana : 0;
+  const empowerDmg = empowerMana * perMana;
 
   // Wave/Cone pool calculation
   const waveConeCount = activeModifiers['wave_cone'] ?? 0;
 
   // Advanced molding (level 3): Chain followed by a Blast or Wave
-  const chainMana = activeModifiers['chain'] ?? 0;
+  const chainMana = isShield ? 0 : activeModifiers['chain'] ?? 0;
   const chainJumps = chainTargetCount(chainMana);
   const followOptions = ([{ id: 'blast', modId: 'blast', name: 'Blast' }, { id: 'cone', modId: 'wave_cone', name: 'Cone' }] as const)
     .filter(o => takenIds.has(o.modId));
@@ -238,7 +241,9 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
     if (count > 0) {
       const cost = count * (mod.modifierManaCost ?? 1);
       modMana += cost;
-      const effect = computeModEffect(mod.id, count);
+      const effect = isShield && (mod.id === 'blast' || mod.id === 'wave_cone')
+        ? `Area shield: ${mod.id === 'blast' ? `${blastRadiusFor(count)} m radius` : computeModEffect(mod.id, count)}. Everyone on your side inside gets the shield points`
+        : computeModEffect(mod.id, count);
       modSummaries.push({ id: mod.id, label: mod.name, effect, mana: cost });
     }
   }
@@ -259,8 +264,8 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
 
   // The spell's shape, for whichever map shows it
   const shape: SpellShape | null = selectedBolt ? {
-    boltName: selectedBolt.name, element: selectedBolt.element ?? '', isHealing,
-    blastMana: activeModifiers['blast'] ?? 0, waveConeMana: waveConeCount, chainMana: activeModifiers['chain'] ?? 0,
+    boltName: selectedBolt.name, element: selectedBolt.element ?? '', isHealing, ...(isShield ? { isShield: true } : {}),
+    blastMana: activeModifiers['blast'] ?? 0, waveConeMana: waveConeCount, chainMana,
     followShape: followActive ? followShape : null, followCount, followSize: followSteps,
   } : null;
   const shapeKey = JSON.stringify(shape);
@@ -308,7 +313,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                     : 'border-border text-muted-foreground opacity-40 cursor-not-allowed'
               }`}
             >
-              {b.id === 'healing' ? <Heart className="h-3.5 w-3.5 text-secondary-foreground" /> : ELEMENT_ICONS[b.element] ?? null}
+              {b.id === 'healing' ? <Heart className="h-3.5 w-3.5 text-secondary-foreground" /> : b.id === 'shield' ? <ShieldIcon className="h-3.5 w-3.5 text-sky-400" /> : ELEMENT_ICONS[b.element] ?? null}
               {b.name}
             </button>
           );
@@ -319,7 +324,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
         <>
           {/* Modifier toggles + mana controls */}
           <div className="flex items-center gap-4 flex-wrap">
-            {modifiers.filter(m => m.id !== 'storm').map(mod => {
+            {modifiers.filter(m => m.id !== 'storm' && !(isShield && m.id === 'chain')).map(mod => {
               const unlocked = takenIds.has(mod.id);
               const active = (activeModifiers[mod.id] ?? 0) > 0;
               const extraCount = activeModifiers[mod.id] ?? 0;
@@ -384,7 +389,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
           <div className="flex items-center gap-2">
             <span className="text-xs text-foreground">Empower:</span>
             <Stepper value={empowerMana} onChange={setEmpowerMana} min={0} />
-            <span className="text-[10px] text-muted-foreground">mana (+6 {isHealing ? 'HP' : 'dmg'} each)</span>
+            <span className="text-[10px] text-muted-foreground">mana (+{isShield ? '1 shield point' : `6 ${isHealing ? 'HP' : 'dmg'}`} each)</span>
           </div>
 
           {/* Spell summary — stacked cards */}
@@ -395,7 +400,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                 <span className="font-semibold text-foreground">{selectedBolt.name}</span>
                 <span className="text-muted-foreground">1 mana</span>
               </div>
-              <p className="text-muted-foreground">{isHealing ? '6 HP healed' : `6 ${elementName} damage`}</p>
+              <p className="text-muted-foreground">{isShield ? '1 shield point (cancels 1 attack success or 1 spell point)' : isHealing ? '6 HP healed' : `6 ${elementName} damage`}</p>
             </div>
 
             {/* Empower */}
@@ -408,7 +413,9 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                     <span className="text-muted-foreground">{empowerMana} mana</span>
                   </div>
                   <p className="text-muted-foreground">
-                    {isHealing
+                    {isShield
+                      ? `+${empowerDmg} shield point${empowerDmg === 1 ? '' : 's'}`
+                      : isHealing
                       ? `+${empowerDmg} bonus healing (${empowerMana} × 6 HP)`
                       : `+${empowerDmg} bonus damage (${empowerMana} × 6 dmg)`
                     }
@@ -438,7 +445,9 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                   <div className="flex items-center justify-between font-bold text-foreground text-sm">
                     <span>Total</span>
                     <span>
-                      {isHealing
+                      {isShield
+                        ? `Shield ${totalDmg} point${totalDmg === 1 ? '' : 's'}`
+                        : isHealing
                         ? `Heal ${totalDmg} HP`
                         : `${totalDmg} ${elementName} dmg`
                       }
@@ -499,6 +508,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
         boltName={selectedBolt?.name ?? 'Spell'}
         element={selectedBolt?.element ?? ''}
         isHealing={isHealing}
+        isShield={isShield}
         blastMana={selectedBolt ? activeModifiers['blast'] ?? 0 : 0}
         waveConeMana={selectedBolt ? waveConeCount : 0}
         chainMana={selectedBolt ? activeModifiers['chain'] ?? 0 : 0}
