@@ -1,10 +1,11 @@
-/** The turn order for a combat on the campaign battle map. Each round has two phases:
+/** The turn order for a combat on the campaign battle map. Each round has three phases (the third: anyone with walking
+ * left can still move before the round ends). The first two:
  *  1. Declare: the LOWEST initiative declares first and the highest declares last, so the quick can react to the slow.
  *  2. Act: the HIGHEST initiative goes first and the lowest goes last.
  * Then a new round starts with Declare again. The GM runs it; it is saved in the battle state, so everyone sees it. */
 import type { BattleState, BattleToken } from './battle';
 
-export type TurnPhase = 'declare' | 'act';
+export type TurnPhase = 'declare' | 'act' | 'move';
 export interface Initiative { /** The initiative number (rolled successes, or typed in by the GM). */ v: number; /** Breaks a tie (higher goes first); random when rolled. */ tb: number }
 /** What a character says it will do this round, in the Declare phase. */
 export type DeclKind = 'attack' | 'spell' | 'move' | 'defend' | 'other';
@@ -45,7 +46,7 @@ export function actOrder(b: BattleState): BattleToken[] {
   });
 }
 /** The order for a phase: Declare is the Act order backwards (lowest first). */
-export const phaseOrder = (b: BattleState, phase: TurnPhase): BattleToken[] => (phase === 'act' ? actOrder(b) : [...actOrder(b)].reverse());
+export const phaseOrder = (b: BattleState, phase: TurnPhase): BattleToken[] => (phase === 'declare' ? [...actOrder(b)].reverse() : actOrder(b));
 /** Tokens on the map that have no initiative yet. */
 export const missingInitiative = (b: BattleState): BattleToken[] => b.tokens.filter(t => !b.turns?.init[t.id]);
 
@@ -67,6 +68,8 @@ export function nextStep(b: BattleState): BattleState {
   const i = order.findIndex(k => k.id === t.currentId);
   if (i >= 0 && i < order.length - 1) return { ...b, turns: { ...t, currentId: order[i + 1].id } };
   if (t.phase === 'declare') return { ...b, turns: { ...t, phase: 'act', currentId: phaseOrder(b, 'act')[0]?.id } };
+  // after the last one acts: anyone with walking left can still move before the round is over
+  if (t.phase === 'act') return { ...b, turns: { ...t, phase: 'move', currentId: undefined } };
   const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0 })) };
   return { ...fresh, turns: { ...t, round: t.round + 1, phase: 'declare', currentId: phaseOrder(b, 'declare')[0]?.id, decl: {} } };
 }
@@ -75,6 +78,7 @@ export function nextStep(b: BattleState): BattleState {
 export function prevStep(b: BattleState): BattleState {
   const t = b.turns;
   if (!t) return b;
+  if (t.phase === 'move') { const a = phaseOrder(b, 'act'); return { ...b, turns: { ...t, phase: 'act', currentId: a[a.length - 1]?.id } }; }
   const order = phaseOrder(b, t.phase);
   const i = order.findIndex(k => k.id === t.currentId);
   if (i > 0) return { ...b, turns: { ...t, currentId: order[i - 1].id } };
@@ -155,7 +159,7 @@ export function parseDeclaration(raw: unknown): Declaration | undefined {
 export function parseTurns(raw: unknown): TurnState | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const t = raw as Partial<TurnState>;
-  if (typeof t.round !== 'number' || (t.phase !== 'declare' && t.phase !== 'act') || !t.init || typeof t.init !== 'object') return undefined;
+  if (typeof t.round !== 'number' || (t.phase !== 'declare' && t.phase !== 'act' && t.phase !== 'move') || !t.init || typeof t.init !== 'object') return undefined;
   const init: Record<string, Initiative> = {};
   for (const [id, v] of Object.entries(t.init as Record<string, unknown>)) {
     const x = v as Partial<Initiative>;

@@ -22,7 +22,7 @@ import TurnOrder from '../components/campaign/TurnOrder';
 import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep } from '../utils/turnOrder';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
-import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED } from '../utils/battle';
+import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED, movementLeft } from '../utils/battle';
 import type { Drawing, MapEffect } from '../utils/battle';
 import type { BattleState } from '../utils/battle';
 import { usePersistedState } from '../utils/usePersistedState';
@@ -1087,6 +1087,13 @@ export default function CampaignPage() {
 
   // Turn order: when the step moves to a character this screen runs, it becomes the active character (and a player is told)
   const turnRound = battle?.turns ? `${battle.startedAt ?? ''}:${battle.turns.round}` : '';
+  // Last moves: once nobody in the order has walking left, the GM's screen starts the next round by itself
+  useEffect(() => {
+    const b = battle;
+    if (!b?.turns || b.turns.phase !== 'move' || b.combat === false || !data?.campaign.isGM) return;
+    const inOrder = b.tokens.filter(t => b.turns!.init[t.id]);
+    if (inOrder.length && inOrder.every(t => movementLeft(t) === 0)) updateBattle(nextStep(b));
+  }, [battle]); // eslint-disable-line react-hooks/exhaustive-deps
   const firstRound = useRef(turnRound);
   useEffect(() => {
     setPlanned({});

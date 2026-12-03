@@ -3,7 +3,7 @@ import type { BattleState } from '../../utils/battle';
 import type { Declaration, DeclKind, Initiative } from '../../utils/turnOrder';
 import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder, meleeAttackersOf, DECL_KINDS, MAX_NOTE } from '../../utils/turnOrder';
 import { multiTargetNote } from '../../utils/combat';
-import { stepCost, movementLeft } from '../../utils/battle';
+import { stepCost, movementLeft, WALK_SPEED } from '../../utils/battle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'lucide-react';
@@ -52,7 +52,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
     const mv = d.move && tok ? ` · moves ${stepCost(tok, d.move)} m` : '';
     return `${kind}${d.kind === 'attack' && d.attackName ? ` with ${d.attackName}` : ''}${who ? ` → ${who}` : ''}${mv}${d.note ? ` · "${d.note}"` : ''}`;
   };
-  const nextLabel = !t || !order.length ? 'Next' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Next round';
+  const nextLabel = !t || !order.length ? 'Next' : t.phase === 'move' ? 'Start the next round' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Last moves';
 
   return (
     <div className="rounded-xl border border-primary/30 bg-card p-3 space-y-2">
@@ -61,8 +61,8 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
         <h2 className="text-sm font-semibold text-foreground">Turn order</h2>
         {t && order.length > 0 && (
           <span className="text-xs text-muted-foreground">
-            Round {t.round} · <span className={`font-semibold ${t.phase === 'declare' ? 'text-amber-400' : 'text-emerald-400'}`}>{t.phase === 'declare' ? 'Declare' : 'Act'}</span>
-            {t.phase === 'declare' ? ' (lowest initiative first)' : ' (highest initiative first)'}
+            Round {t.round} · <span className={`font-semibold ${t.phase === 'declare' ? 'text-amber-400' : t.phase === 'act' ? 'text-emerald-400' : 'text-sky-400'}`}>{t.phase === 'declare' ? 'Declare' : t.phase === 'act' ? 'Act' : 'Last moves'}</span>
+            {t.phase === 'declare' ? ' (lowest initiative first)' : t.phase === 'act' ? ' (highest initiative first)' : ' (anyone with walking left can move)'}
           </span>
         )}
         {isGM && (
@@ -103,6 +103,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                 <span className={`flex-1 min-w-0 truncate ${cur ? 'font-semibold text-foreground' : 'text-foreground'}`}>
                   {nameOf(k.id)}{you && <span className="text-primary font-normal"> (you)</span>}
                   {cur && <span className="text-muted-foreground font-normal"> · {t.phase === 'declare' ? 'declaring' : 'acting'}</span>}
+                  {t.phase === 'move' && <span className={`font-normal ${movementLeft(k) ? 'text-sky-400' : 'text-muted-foreground'}`}> · {movementLeft(k)} / {WALK_SPEED} m left</span>}
                 </span>
                 {isGM ? (
                   <Input type="number" inputMode="numeric" aria-label={`Initiative of ${nameOf(k.id)}`} title="Initiative (type to change it)"
@@ -131,10 +132,15 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
       {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-600/90 text-white" onClick={() => onEndTurn(current.id)}>
-            End {nameOf(current.id)}'s turn{at === order.length - 1 ? ' and start the next round' : ''}
+            End {nameOf(current.id)}'s turn
           </Button>
-          {at === order.length - 1 && <span className="text-[11px] text-muted-foreground">Last to act: the next round refills everyone's actions, reactions and walking.</span>}
+          {at === order.length - 1 && <span className="text-[11px] text-muted-foreground">Last to act: then anyone with walking left can still move, and the next round starts.</span>}
         </div>
+      )}
+      {t?.phase === 'move' && (
+        <p className="text-[11px] text-muted-foreground">
+          Anyone with walking left can drag their token now. {isGM ? 'Start the next round when everyone is done; it also starts by itself once nobody has walking left.' : 'The GM starts the next round.'} The next round refills everyone's actions, reactions and walking.
+        </p>
       )}
       {/* on its turn to act, a character with a declared move can make it in one tap */}
       {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && decl[current.id]?.move && (decl[current.id].move!.x !== current.x || decl[current.id].move!.y !== current.y) && (
