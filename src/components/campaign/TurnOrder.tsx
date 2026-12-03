@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { BattleState } from '../../utils/battle';
 import type { Declaration, DeclKind, Initiative } from '../../utils/turnOrder';
-import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder, DECL_KINDS, MAX_NOTE } from '../../utils/turnOrder';
+import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder, meleeAttackersOf, DECL_KINDS, MAX_NOTE } from '../../utils/turnOrder';
 import { multiTargetNote } from '../../utils/combat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -113,7 +113,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
       )}
       {canDeclare && current && (
         <DeclareForm key={`${t!.round}:${current.id}`} name={nameOf(current.id)} selfId={current.id} tokens={battle.tokens.filter(k => k.id !== current.id)}
-          nameOf={nameOf} attacks={attacksFor(current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
+          nameOf={nameOf} attacks={attacksFor(current.id)} attackers={meleeAttackersOf(battle, current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
       )}
       {t && order.length > 0 && missing.length > 0 && (
         <p className="text-[11px] text-muted-foreground">Not in the order yet: {missing.map(k => nameOf(k.id)).join(', ')}.</p>
@@ -123,8 +123,10 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
 }
 
 /** The declaration for the character whose step it is: what it will do, at whom, and a note. */
-function DeclareForm({ name, tokens, nameOf, attacks, gmForPlayer, onDeclare }: {
+function DeclareForm({ name, tokens, nameOf, attacks, attackers, gmForPlayer, onDeclare }: {
   name: string; selfId: string; tokens: BattleState['tokens']; nameOf: (id: string) => string;
+  /** Who already declared a melee attack on this character: they count as its targets for the multi-target rule. */
+  attackers: string[];
   attacks: { key: string; name: string; freeTargets: number }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
 }) {
   const [kind, setKind] = useState<DeclKind>('attack');
@@ -133,6 +135,8 @@ function DeclareForm({ name, tokens, nameOf, attacks, gmForPlayer, onDeclare }: 
   const [note, setNote] = useState('');
   const chosen = attacks.find(a => a.key === attack);
   const aims = kind === 'attack' || kind === 'spell';
+  // melee attackers declared against this character count as targets too; its attack only hits the ones picked
+  const engaged = new Set([...targets, ...attackers]).size;
   const toggle = (id: string) => setTargets(l => (l.includes(id) ? l.filter(k => k !== id) : [...l, id]));
   const submit = () => onDeclare({
     kind, attack: kind === 'attack' ? chosen?.key : undefined, attackName: kind === 'attack' ? chosen?.name : undefined,
@@ -142,6 +146,9 @@ function DeclareForm({ name, tokens, nameOf, attacks, gmForPlayer, onDeclare }: 
     <div className="rounded-md border border-amber-500/50 bg-amber-500/5 p-2 space-y-2">
       <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Megaphone className="h-3.5 w-3.5 text-amber-400" />{name}: declare what you will do
         {gmForPlayer && <span className="font-normal text-muted-foreground">(you are declaring for the player)</span>}</p>
+      {attackers.length > 0 && (
+        <p className="text-[11px] text-amber-400">Attacked in melee by {attackers.map(nameOf).join(', ')}. They count as targets for the multi-target rule; your attack only hits who you pick.</p>
+      )}
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Action">
         {DECL_KINDS.map(k => (
           <Button key={k.key} size="sm" role="radio" aria-checked={kind === k.key} variant={kind === k.key ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setKind(k.key)}>{k.label}</Button>
@@ -162,7 +169,7 @@ function DeclareForm({ name, tokens, nameOf, attacks, gmForPlayer, onDeclare }: 
               </Button>
             ))}
           </div>
-          {kind === 'attack' && targets.length > 1 && <p className="text-[11px] text-amber-400">{multiTargetNote(targets.length, chosen?.freeTargets ?? 0)}</p>}
+          {kind === 'attack' && engaged > 1 && <p className="text-[11px] text-amber-400">{multiTargetNote(engaged, chosen?.freeTargets ?? 0)}</p>}
         </div>
       )}
       <Input value={note} maxLength={MAX_NOTE} onChange={e => setNote(e.target.value)} placeholder="Anything else (optional): flank left, guard the door..." className="h-8 text-xs" aria-label="Declaration note" />

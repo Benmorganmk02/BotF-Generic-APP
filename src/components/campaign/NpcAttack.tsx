@@ -38,7 +38,10 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   const targetIds = targeting?.targetIds ?? [];
   // The multi-target rule: -2 attack dice for the first added target, -1 for each after (unless a weapon or ability says otherwise)
   // The opponent counter (a Greatsword's dice per extra opponent) follows the number of targets picked here
-  useEffect(() => { if (targeting && targetIds.length !== opponents) setOpponents(Math.max(1, targetIds.length)); }, [targetIds.length, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Melee attackers declared against this character count as its targets too (only the picked ones are hit)
+  const attackers = (link?.meleeAttackers(myId) ?? []).filter(id => !targetIds.includes(id));
+  const engaged = targetIds.length + attackers.length;
+  useEffect(() => { if (targeting && engaged !== opponents) setOpponents(Math.max(1, engaged)); }, [engaged, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While an attack is chosen here, the map shows its reach around this character
   const range = chosen?.range;
@@ -72,7 +75,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   const outOfReach = picked.find(t => !t.inRange);
   // a tap adds a target, or takes it off again: several targets are one attack roll against all of them
   const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : [...targetIds, id] });
-  const penalty = chosen ? multiTargetPenalty(picked.length, chosen.freeTargets ?? 0, noPenalty) : 0;
+  const penalty = chosen ? multiTargetPenalty(picked.length + attackers.length, chosen.freeTargets ?? 0, noPenalty) : 0;
   const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
   const noAction = inCombat && actionsLeft <= 0;
   const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : dice <= 0 ? 'No dice to roll'
@@ -141,9 +144,12 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
               ))}
             </div>
           )}
-          {picked.length > 1 && (
+          {attackers.length > 0 && (
+            <p className="text-[11px] text-amber-400">Attacked in melee by {attackers.map(id => link.nameOf(id)).join(', ')}: they count as targets for the multi-target rule, but your attack only hits who you pick.</p>
+          )}
+          {picked.length + attackers.length > 1 && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <span className={penalty ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{multiTargetNote(picked.length, chosen.freeTargets ?? 0, noPenalty)}</span>
+              <span className={penalty ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{multiTargetNote(picked.length + attackers.length, chosen.freeTargets ?? 0, noPenalty)}</span>
               <label className="flex items-center gap-1 cursor-pointer text-muted-foreground" title="Tick this when a weapon or ability removes the multi-target penalty">
                 <input type="checkbox" className="h-3 w-3 accent-primary" checked={noPenalty} onChange={e => setNoPenalty(e.target.checked)} />A weapon or ability removes the penalty
               </label>

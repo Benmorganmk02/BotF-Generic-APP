@@ -97,6 +97,18 @@ export function dropFromOrder(b: BattleState, id: string): BattleState {
 export const actSignal = (b: BattleState | null, id: string): string | undefined =>
   b?.turns && b.turns.phase === 'act' && b.turns.currentId === id ? `${b.startedAt ?? ''}:${b.turns.round}` : undefined;
 
+/** Who declared a melee attack on this character this round. Being attacked in melee by several opponents makes a
+ * character count all of them as targets (the multi-target rule and its effects), even though its own attack only
+ * lands on the ones it chose. That is why declaring later is better. */
+export function meleeAttackersOf(b: BattleState | null, id: string): string[] {
+  const decl = b?.combat !== false ? b?.turns?.decl : undefined;
+  if (!decl) return [];
+  return Object.entries(decl).filter(([who, d]) => who !== id && d.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(id)
+    && b!.tokens.some(t => t.id === who)).map(([who]) => who);
+}
+/** Everyone a character counts as fighting: who it targets, plus everyone attacking it in melee. */
+export const engagedWith = (b: BattleState | null, id: string, targets: string[]): string[] => [...new Set([...targets, ...meleeAttackersOf(b, id)])];
+
 /** Records a character's declaration. If it was that character's step to declare, the order moves on to the next one. */
 export function declare(b: BattleState, id: string, d: Declaration): BattleState {
   const t = b.turns;

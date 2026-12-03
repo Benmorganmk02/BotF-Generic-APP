@@ -19,7 +19,7 @@ import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
 import TurnOrder from '../components/campaign/TurnOrder';
-import { actSignal, declare } from '../utils/turnOrder';
+import { actSignal, declare, meleeAttackersOf } from '../utils/turnOrder';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
 import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED } from '../utils/battle';
@@ -1130,6 +1130,7 @@ export default function CampaignPage() {
     .map(e => ({ key: e.id, from: e.attackerId, to: e.targetId, state: e.stage === 'defend' ? 'pending' : e.outcome?.hit ? 'hit' : 'miss' }));
   const combatLink: BattleCombatLink = {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
+    meleeAttackers: id => meleeAttackersOf(battle, id),
     declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
     actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
   };

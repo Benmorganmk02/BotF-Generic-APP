@@ -29,6 +29,8 @@ export interface BattleCombatLink {
   attack: (ex: CombatExchange) => void;
   /** What this character declared this round in the turn order (if anything). */
   declared: (charId: string) => Declaration | undefined;
+  /** Who declared a melee attack on this character this round (they count as its targets for the multi-target rule). */
+  meleeAttackers: (charId: string) => string[];
   /** True while it is this character's turn to act in the turn order. */
   actingNow: (charId: string) => boolean;
   /** A card registers its sheet while it is open; returns the call that unregisters it. */
