@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
@@ -126,7 +127,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
               <span className={`h-3 w-3 rounded-full border shrink-0 ${o.key === key ? 'border-primary bg-primary' : 'border-muted-foreground'}`} />
               <span className="font-semibold text-foreground flex-1 min-w-[7rem] truncate">{o.name}</span>
               <span className="text-muted-foreground">{KIND_LABEL[o.kind]} · reach {o.range} m</span>
-              <span><span className="text-muted-foreground">Atk </span><span className="font-bold text-foreground">{o.dice}d6</span></span>
+              <span><span className="text-muted-foreground">Atk </span><span className="font-bold text-foreground">{o.dice}d6</span> <InjuryPenaltyNote /></span>
               <span><span className="text-muted-foreground">Dmg </span><span className="font-bold text-foreground">{o.damage.label}</span></span>
               {o.blocked && <span className="w-full text-[11px] text-destructive">{o.blocked}</span>}
             </button>

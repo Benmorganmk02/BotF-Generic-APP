@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from './InjuryPenalty';
 import type { Proficiency, Weapon } from '../../types/character';
 import RollButton from '../dice/RollButton';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,8 @@ export default function SwordAttackRow({ weapon, prof, profDice, weaponMod, grip
   const bonus = getSwordBonusDice(totals, { twoHanded: grip === '2h', opponents });
   // the multi-target rule (Opponents counter); a Greatsword's first added target is free
   const multiPenalty = useMultiTargetPenalty(def?.key === 'greatsword' ? 1 : 0);
-  const total = Math.max(0, profDice + weaponMod + bonus - multiPenalty);
+  const injuryPenalty = useInjuryPenalty();
+  const total = Math.max(0, profDice + weaponMod + bonus - multiPenalty - injuryPenalty);
   const advLevels = flanked ? totals.flankedAdvantage : 0;
   const countedOpponents = getExtraOpponentsCounted(totals, opponents);
 
@@ -41,7 +43,7 @@ export default function SwordAttackRow({ weapon, prof, profDice, weaponMod, grip
       <div className="flex items-center justify-between gap-2">
         <div className="text-xs">
           <span className="text-muted-foreground">Atk: </span>
-          <span className="font-bold text-foreground">{total}d6</span>
+          <span className="font-bold text-foreground">{total}d6</span> <InjuryPenaltyNote />
           {advLevels > 0 && <span className="text-primary ml-1.5">+{advLevels} Advantage</span>}
         </div>
         <RollButton

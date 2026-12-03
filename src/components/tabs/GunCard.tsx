@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
 import type { Firearm } from '../../types/character';
@@ -80,6 +81,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
   const [stabilized, setStabilized] = usePersistedState(`botv_stab:${gun.id}`, false);
   const { turnKey, reactionsLeft, spendReaction, refundReaction } = useCombat();
   const multiPenalty = useMultiTargetPenalty();
+  const injuryPenalty = useInjuryPenalty();
   // Stabilizing spends a reaction from the turn's pool; taking it back refunds it.
   const toggleStabilize = () => {
     if (stabilized) { setStabilized(false); refundReaction(); }
@@ -155,7 +157,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
   // With the proficiency: its dice (3 + DEX + INT/WIS + level + modifiers). Without: just 3 + INT or WIS (no DEX).
   const mental = prof?.mentalStat === 'wis' || prof?.mentalStat === 'int' ? prof.mentalStat : (gun.mentalStat ?? 'int');
   const profDice = prof ? Math.max(0, getProfDice(c, prof) - penalty) : Math.max(0, 3 + effAttr(c, mental));
-  const attackDice = Math.max(0, profDice + bonus - multiPenalty);
+  const attackDice = Math.max(0, profDice + bonus - multiPenalty - injuryPenalty);
   const setMental = (m: 'int' | 'wis') => setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(g => g.id === gun.id ? { ...g, mentalStat: m } : g) }));
   const bonusText = getGunBonusParts(gun).filter(p => p.value !== 0).map(p => `${p.label}(${p.value})`).join(' + ');
 
@@ -223,7 +225,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs">
                 <span className="text-muted-foreground">Atk: </span>
-                <span className="font-bold text-foreground">{attackDice}d6</span>
+                <span className="font-bold text-foreground">{attackDice}d6</span> <InjuryPenaltyNote />
               </div>
               {roundsLeft <= 0 ? <span className="text-[11px] text-destructive">Reload to fire</span> : <RollButton label={`${gun.name} Attack`} diceCount={attackDice} size="sm"
                 extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}

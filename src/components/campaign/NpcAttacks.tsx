@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
 import { useCombat } from '../../context/CombatContext';
@@ -48,7 +49,8 @@ function MeleeRow({ w }: { w: Weapon }) {
   const swordDef = getSwordProfDef(w.swordProfKey ?? prof?.swordKey);
   const totals = prof && swordDef ? getSwordBonusTotals(swordDef, prof.level) : undefined;
   const bonus = totals ? getSwordBonusDice(totals, { twoHanded: grip === '2h', opponents }) : 0;
-  const dice = prof ? Math.max(0, getProfDice(c, prof) + mod + bonus - multiPenalty) : 0;
+  const injuryPenalty = useInjuryPenalty();
+  const dice = prof ? Math.max(0, getProfDice(c, prof) + mod + bonus - multiPenalty - injuryPenalty) : 0;
   const multiDice = totals ? getMultiOpponentDice(totals, opponents) : 0;
   const heads = w.heads.filter(h => h.category && h.subType);
   const setGrip = (g: '1h' | '2h') => setCharacter(p => ({ ...p, weapons: p.weapons.map(x => x.id === w.id ? { ...x, currentGrip: g } : x) }));
@@ -68,7 +70,7 @@ function MeleeRow({ w }: { w: Weapon }) {
         </span>
       )}
       {prof ? (
-        <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} />{multiDice > 0 && <span className="text-[10px] text-muted-foreground">(+{multiDice}d6 extra opponents)</span>}<RollButton label={`${w.name} Attack`} diceCount={dice} size="sm" /></span>
+        <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />{multiDice > 0 && <span className="text-[10px] text-muted-foreground">(+{multiDice}d6 extra opponents)</span>}<RollButton label={`${w.name} Attack`} diceCount={dice} size="sm" /></span>
       ) : (
         <span className="text-[11px] text-muted-foreground italic">no proficiency linked</span>
       )}
@@ -97,12 +99,12 @@ function MeleeRow({ w }: { w: Weapon }) {
 function BowRow({ b }: { b: Bow }) {
   const { character: c } = useChar();
   const prof = b.linkedProficiencyId ? c.proficiencies.find(p => p.id === b.linkedProficiencyId) : undefined;
-  const dice = Math.max(0, getBowAttackDice(c, prof) - useMultiTargetPenalty());
+  const dice = Math.max(0, getBowAttackDice(c, prof) - useMultiTargetPenalty() - useInjuryPenalty());
   const die = getBowDie(b.drawWeight);
   const mult = getBowMultiplier(b.style, b.drawWeight);
   return (
     <Row name={b.name}>
-      <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><RollButton label={`${b.name} — Attack`} diceCount={dice} size="sm" /></span>
+      <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote /><RollButton label={`${b.name} — Attack`} diceCount={dice} size="sm" /></span>
       <span className="flex items-center gap-0.5"><Chip label="Dmg" value={`${die} × ${mult}`} /><DamageRollButton label={b.name} multiplier={mult} dieSides={parseDieSides(die)} size="sm" /></span>
     </Row>
   );
@@ -110,12 +112,12 @@ function BowRow({ b }: { b: Bow }) {
 
 function CrossbowRow({ x }: { x: Crossbow }) {
   const { character: c } = useChar();
-  const dice = Math.max(0, getCrossbowAttackDice(c) - useMultiTargetPenalty());
+  const dice = Math.max(0, getCrossbowAttackDice(c) - useMultiTargetPenalty() - useInjuryPenalty());
   const die = getCrossbowDie(x.drawWeight);
   const mult = getCrossbowMultiplier(x.drawWeight);
   return (
     <Row name={x.name}>
-      <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><RollButton label={`${x.name} — Attack`} diceCount={dice} size="sm" /></span>
+      <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote /><RollButton label={`${x.name} — Attack`} diceCount={dice} size="sm" /></span>
       <span className="flex items-center gap-0.5"><Chip label="Dmg" value={`${die} × ${mult}`} /><DamageRollButton label={x.name} multiplier={mult} dieSides={parseDieSides(die)} size="sm" /></span>
     </Row>
   );
@@ -129,7 +131,7 @@ function GunRow({ g }: { g: Firearm }) {
   const round = getLoadedRound(g);
   const size = getMagazineSize(g);
   const left = getRoundsLeft(g);
-  const dice = Math.max(0, getGunAttackDice(c, g) - useMultiTargetPenalty());
+  const dice = Math.max(0, getGunAttackDice(c, g) - useMultiTargetPenalty() - useInjuryPenalty());
 
   // Every shot uses a round (burst and full-auto are not built yet)
   const seen = useRef(currentRoll?.id);
@@ -148,7 +150,7 @@ function GunRow({ g }: { g: Firearm }) {
     <Row name={g.name}>
       {left > 0 ? (
         <span className="flex items-center gap-0.5">
-          <Chip label="Atk" value={`${dice}d6`} />
+          <Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />
           <RollButton label={`${g.name} Attack`} diceCount={dice} size="sm"
             extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined }} />
         </span>

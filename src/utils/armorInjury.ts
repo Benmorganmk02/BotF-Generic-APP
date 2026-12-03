@@ -164,6 +164,9 @@ export function getInjuries(injuries: unknown, location: InjuryLocation): Exclud
  * Wounds on the same arm each still cost their own -1 die). Iterates
  * INJURY_LOCATIONS explicitly (not Object.values on whatever `injuries`
  * happens to contain) so old-shaped data can't produce garbage entries. */
+/** Attack dice lost to injuries: the one rule every attack roll uses (sheet, NPC cards, battle map). */
+export const injuryAttackPenalty = (c: { injuries?: unknown }) => getTotalInjuryDiceLoss(c.injuries);
+
 export function getTotalInjuryDiceLoss(injuries: unknown): number {
   return INJURY_LOCATIONS_INTERNAL.reduce((sum, loc) => {
     const list = getInjuries(injuries, loc);

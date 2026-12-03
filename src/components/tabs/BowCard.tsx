@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
 import type { Bow } from '../../types/character';
@@ -26,7 +27,7 @@ export default function BowCard({ bow, onEdit, onDelete, onCopy, onMoveUp, onMov
   const linkedProf = bow.linkedProficiencyId ? c.proficiencies.find(p => p.id === bow.linkedProficiencyId) : undefined;
 
   const aimDice = getBowAimDice(c, bow, linkedProf);
-  const attackDice = Math.max(0, getBowAttackDice(c, linkedProf) - useMultiTargetPenalty());
+  const attackDice = Math.max(0, getBowAttackDice(c, linkedProf) - useMultiTargetPenalty() - useInjuryPenalty());
   const mult = getBowMultiplier(bow.style, bow.drawWeight);
   const die = getBowDie(bow.drawWeight);
   const wData = BOW_DRAW_WEIGHTS.find(d => d.id === bow.drawWeight)!;
@@ -127,7 +128,7 @@ export default function BowCard({ bow, onEdit, onDelete, onCopy, onMoveUp, onMov
         {/* Attack */}
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground shrink-0">Attack:</span>
-          <span className="text-xs font-bold text-foreground">{attackDice}d6</span>
+          <span className="text-xs font-bold text-foreground">{attackDice}d6</span><InjuryPenaltyNote />
           <span className="text-[10px] text-muted-foreground">
             {linkedProf ? `3+STR+${mentalLabel}+ProfLv` : '3+STR (link prof for full roll)'}
           </span>

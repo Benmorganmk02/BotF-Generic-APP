@@ -1,4 +1,5 @@
 import { useChar } from '../../context/CharacterContext';
+import { InjuryPenaltyNote, injuryAttackPenalty } from './InjuryPenalty';
 import { Proficiency, ATTRIBUTE_INFO, SKILL_LABELS, AttributeKey, SkillKey, ATTRIBUTE_KEYS } from '../../types/character';
 import { getWeaponModifier, getWeaponModDisplay, getTotalMultiplierForHandedness, getMultiplierDisplay, getDamageDie, parseDieSides, HEAD_CATEGORIES } from '../../utils/weaponData';
 import DamageRollButton from '../dice/DamageRollButton';
@@ -178,7 +179,7 @@ function WeaponProfLink({ prof, profDice }: { prof: Proficiency; profDice: numbe
         const weaponMod = weapon.attackModOverride != null
           ? weapon.attackModOverride
           : getWeaponModifier(weapon.swordProfKey ? 'martial' : weapon.classification, grip, weapon.weight);
-        const totalDice = Math.max(0, profDice + weaponMod - multiTargetPenalty(opponents, weaponFreeTargets(c, weapon), noMultiPenalty));
+        const totalDice = Math.max(0, profDice + weaponMod - multiTargetPenalty(opponents, weaponFreeTargets(c, weapon), noMultiPenalty) - injuryAttackPenalty(c));
         const validHeads = weapon.heads.filter(h => h.category && h.subType);
         return (
           <div key={weapon.id} className="rounded bg-primary/5 border border-primary/20 p-2.5 space-y-1.5">
@@ -190,7 +191,7 @@ function WeaponProfLink({ prof, profDice }: { prof: Proficiency; profDice: numbe
               {!weapon.swordProfKey && (
                 <div className="flex items-center gap-1 shrink-0">
                   <span className="text-xs text-muted-foreground">
-                    Atk: <span className="font-bold text-foreground">{totalDice}d6</span>
+                    Atk: <span className="font-bold text-foreground">{totalDice}d6</span> <InjuryPenaltyNote />
                   </span>
                   <RollButton label={`${prof.name} + ${weapon.name}`} diceCount={totalDice} size="sm" />
                 </div>
@@ -249,7 +250,7 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
         const ammo = getLoadedAmmo(g);
         const round = getLoadedRound(g);
         const penalty = resolveGunProf(c, g).penalty;
-        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - multiTargetPenalty(opponents, 0, noMultiPenalty));
+        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - multiTargetPenalty(opponents, 0, noMultiPenalty) - injuryAttackPenalty(c));
         return (
           <div key={g.id} className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-1.5 min-w-0">
@@ -258,7 +259,7 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
               {ammo && <span className="text-muted-foreground shrink-0">{ammoDice(ammo)}{round && round.id !== 'std' ? ` ${round.label}` : ''}</span>}
             </span>
             <span className="flex items-center gap-1 shrink-0">
-              <span className="text-muted-foreground">Atk: <span className="font-bold text-foreground">{dice}d6</span>{penalty > 0 ? ` (-${penalty})` : ''}</span>
+              <span className="text-muted-foreground">Atk: <span className="font-bold text-foreground">{dice}d6</span>{penalty > 0 ? ` (-${penalty})` : ''}</span><InjuryPenaltyNote />
               <RollButton label={`${g.name} Attack (${prof.name})`} diceCount={dice} size="sm" />
             </span>
           </div>

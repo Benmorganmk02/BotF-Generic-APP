@@ -14,7 +14,7 @@ import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitT
 import type { HitTierKey } from './gunData';
 import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
-import { getTotalInjuryDiceLoss, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
+import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
 export { multiTargetPenalty, multiTargetNote, weaponFreeTargets } from './multiTarget';
@@ -140,7 +140,7 @@ export function meleeAttackDice(c: Character, w: Weapon, opponents = 1): { dice:
 /** Every attack a character can make on the map: each melee weapon head, bow, crossbow and firearm. Spells are cast
  * from the Magic tab and come in through castSpellAttack. Injuries take their dice off every attack. */
 export function attackOptions(c: Character, opponents = 1): AttackOption[] {
-  const loss = getTotalInjuryDiceLoss(c.injuries);
+  const loss = injuryAttackPenalty(c);
   const less = (n: number) => Math.max(0, n - loss);
   const out: AttackOption[] = [];
   for (const w of c.weapons ?? []) {
@@ -221,13 +221,17 @@ function skillDefense(c: Character, key: 'acrobatics' | 'intuition', name: strin
 export function defenseOptions(c: Character, kind: AttackKind): DefenseOption[] {
   const out: DefenseOption[] = [];
   if (kind === 'melee') {
+    // a melee defense is the character's melee roll (one melee roll each: it can be its attack too), so injuries take
+    // their dice off it like any attack
+    const loss = injuryAttackPenalty(c);
+    const hurt = loss ? `-${loss} from injuries` : '';
     for (const w of c.weapons ?? []) {
       const m = meleeAttackDice(c, w);
       if (!m.linked || m.dice <= 0) continue;
-      out.push({ key: `melee:${w.id}`, name: `Melee with ${w.name}`, dice: m.dice, advDice: m.advDice, guaranteed: m.challenge, disLvl: 0,
-        note: [m.advDice ? `advantage on ${m.advDice}` : '', m.challenge ? `+${m.challenge} Challenge to Hit` : ''].filter(Boolean).join(', ') || undefined });
+      out.push({ key: `melee:${w.id}`, name: `Melee with ${w.name}`, dice: Math.max(0, m.dice - loss), advDice: m.advDice, guaranteed: m.challenge, disLvl: 0,
+        note: [m.advDice ? `advantage on ${m.advDice}` : '', m.challenge ? `+${m.challenge} Challenge to Hit` : '', hurt].filter(Boolean).join(', ') || undefined });
     }
-    if (!out.length) out.push({ key: 'melee:bare', name: 'Melee, bare hands', dice: Math.max(1, 3 + combatStr(c)), advDice: 0, guaranteed: 0, disLvl: 0, note: '3 + Strength' });
+    if (!out.length) out.push({ key: 'melee:bare', name: 'Melee, bare hands', dice: Math.max(loss ? 0 : 1, 3 + combatStr(c) - loss), advDice: 0, guaranteed: 0, disLvl: 0, note: ['3 + Strength', hurt].filter(Boolean).join(', ') });
     if (DODGE_ENABLED) out.push(skillDefense(c, 'acrobatics', 'Dodge', 'dex', 'Acrobatics'));
   } else if (kind === 'ranged') {
     out.push(skillDefense(c, 'acrobatics', 'Acrobatics', 'dex', 'DEX'));

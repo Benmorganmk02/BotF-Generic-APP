@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import type { Weapon, Bow, Crossbow, Firearm } from '../../types/character';
 import WeaponBuilder from './WeaponBuilder';
@@ -74,7 +75,8 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
     : getWeaponModifier(weapon.swordProfKey ? 'martial' : weapon.classification, grip, weapon.weight);
   // the multi-target rule (Opponents counter)
   const multiPenalty = useMultiTargetPenalty(weaponFreeTargets(c, weapon));
-  const totalAttackDice = Math.max(0, profDice + weaponMod - multiPenalty);
+  const injuryPenalty = useInjuryPenalty();
+  const totalAttackDice = Math.max(0, profDice + weaponMod - multiPenalty - injuryPenalty);
   const validHeads = weapon.heads.filter(h => h.category && h.subType);
 
   const toggleGrip = (g: '1h' | '2h') => {
@@ -150,7 +152,7 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
             <span className="font-semibold text-foreground">+{weaponMod}d6</span>
             {linkedProf && (
               <span className="text-muted-foreground ml-1.5">
-                → Atk: <span className="font-bold text-foreground">{totalAttackDice}d6</span>
+                → Atk: <span className="font-bold text-foreground">{totalAttackDice}d6</span> <InjuryPenaltyNote />
               </span>
             )}
           </div>

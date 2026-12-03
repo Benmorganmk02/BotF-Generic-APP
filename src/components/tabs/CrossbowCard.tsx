@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
 import type { Crossbow } from '../../types/character';
@@ -27,7 +28,7 @@ export default function CrossbowCard({ crossbow, onEdit, onDelete, onCopy, onMov
     ? c.proficiencies.find(p => p.id === crossbow.linkedProficiencyId) : undefined;
 
   const aimDice = getCrossbowAimDice(c, crossbow, linkedProf);
-  const attackDice = Math.max(0, getCrossbowAttackDice(c) - useMultiTargetPenalty());
+  const attackDice = Math.max(0, getCrossbowAttackDice(c) - useMultiTargetPenalty() - useInjuryPenalty());
   const mult = getCrossbowMultiplier(crossbow.drawWeight);
   const die = getCrossbowDie(crossbow.drawWeight);
   const xbData = CROSSBOW_DRAW_WEIGHTS.find(d => d.id === crossbow.drawWeight)!;
@@ -127,7 +128,7 @@ export default function CrossbowCard({ crossbow, onEdit, onDelete, onCopy, onMov
         {/* Attack */}
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground shrink-0">Attack:</span>
-          <span className="text-xs font-bold text-foreground">{attackDice}d6</span>
+          <span className="text-xs font-bold text-foreground">{attackDice}d6</span><InjuryPenaltyNote />
           <span className="text-[10px] text-muted-foreground">3+INT({effAttr(c,'int')})+DEX({effAttr(c,'dex')})</span>
           <div className="ml-auto">
             <RollButton label={`${crossbow.name} — Attack`} diceCount={attackDice} size="sm" />
