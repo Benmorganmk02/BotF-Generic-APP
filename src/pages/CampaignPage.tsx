@@ -1079,8 +1079,8 @@ export default function CampaignPage() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <div className="border-b border-border px-4 py-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="border-b border-border px-4 py-3 flex items-center justify-between gap-3 max-sm:flex-wrap max-sm:gap-2">
+        <div className="flex items-center gap-3 min-w-0 max-sm:w-full">
           <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => navigate('/')}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -1091,7 +1091,7 @@ export default function CampaignPage() {
             {data?.campaign.world && <Badge variant="outline" className="text-xs shrink-0">{getWorld(data.campaign.world)?.name ?? data.campaign.world}</Badge>}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 max-sm:shrink max-sm:w-full max-sm:flex-wrap">
           {isGM && (
             <>
               {!battle?.active && (
@@ -1143,7 +1143,7 @@ export default function CampaignPage() {
       {/* Roster */}
       <BattleSpellProvider value={spellLink}>
       <BattleCombatProvider value={combatLink}>
-      <div className="max-w-4xl mx-auto p-4 space-y-4">
+      <div className="max-w-4xl mx-auto p-4 max-sm:pb-10 space-y-4">
         {battle?.active && (
           <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={moveToken_} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
             spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote}
@@ -1158,9 +1158,10 @@ export default function CampaignPage() {
             <div className="flex items-center gap-2">
               <UserCheck className="h-4 w-4 text-primary" />
               <h2 className="text-sm font-semibold text-foreground">Active character</h2>
-              <span className="text-xs text-muted-foreground">Changes save by themselves</span>
+              <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
               <div className="flex-1 h-px bg-border" />
             </div>
+            <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
             {myChars.length > 1 && (
               <div className="flex items-center gap-1.5 flex-wrap">
                 {myChars.map(c => (
@@ -1216,13 +1217,14 @@ export default function CampaignPage() {
         {isGM && npcs.length > 0 && (
           <div className="space-y-2 pt-2">
             <div className="flex items-center gap-2">
-              <Crown className="h-4 w-4 text-amber-400" />
-              <h2 className="text-sm font-semibold text-foreground">NPC control</h2>
-              <span className="text-xs text-muted-foreground">Changes save by themselves</span>
+              <Crown className="h-4 w-4 text-amber-400 shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">NPC control</h2>
+              <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
               <div className="flex-1 h-px bg-border" />
               <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => setCollapsedNpcs(Object.fromEntries(npcs.map(n => [n.id, true])))}>Collapse all</Button>
               <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => setCollapsedNpcs({})}>Expand all</Button>
             </div>
+            <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
             <div className="grid grid-cols-1 gap-3">
               {npcs.map(n => <NpcControl key={n.id} npc={n} onTurnStart={() => resetTokenMovement(n.id)} onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${n.id}`)} onDuplicate={() => setDupTarget(n)}
                 collapsed={!!collapsedNpcs[n.id]} onToggleCollapsed={() => setCollapsedNpcs(c => ({ ...c, [n.id]: !c[n.id] }))} />)}

@@ -217,7 +217,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
             {!collapsed && <p className="text-xs text-muted-foreground">Level {char.level}{char.race ? ` · ${char.race}` : ''}{char.archetype ? ` · ${char.archetype}` : ''}</p>}
           </div>
         </div>
-        {!collapsed && <div className="flex items-center gap-2">
+        {!collapsed && <div className="flex items-center gap-2 flex-wrap">
           <span className={`text-[11px] ${status === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} aria-live="polite">{statusLabel}</span>
           <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={restore} title="Refill health, stamina and mana to full">
             <HeartPulse className="h-3 w-3" />Restore

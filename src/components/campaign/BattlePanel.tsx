@@ -52,7 +52,7 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
           <Badge variant="outline" className="text-[10px]">1 square = 1 m · {battle.cols} × {battle.rows} m</Badge>
         </div>
         {isGM && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {battle.combat !== false && <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => onChange(resetMovement(battle))} title={`Everyone gets their ${WALK_SPEED} m of walking back`}><Footprints className="h-3 w-3" />New round</Button>}
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => resize(smaller)} disabled={!smaller} title="Make the map smaller"><Minimize2 className="h-3 w-3" />Smaller map</Button>
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => resize(bigger)} disabled={!bigger} title="Make the map bigger"><Maximize2 className="h-3 w-3" />Bigger map</Button>
@@ -158,17 +158,19 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
           {battle.tokens.length > 0 && (
             <div className="rounded-md border border-border bg-muted/20 px-2.5">
               {battle.tokens.map((t: BattleToken) => (
-                <div key={t.id} className="flex items-center gap-2 py-1.5 border-t border-border/50 first:border-t-0">
+                <div key={t.id} className="flex items-center gap-2 py-1.5 border-t border-border/50 first:border-t-0 max-sm:flex-wrap max-sm:gap-y-1">
                   <Dot color={t.kind === 'pc' ? GM_COLORS.pc : t.hostile ? GM_COLORS.hostile : GM_COLORS.friendly} />
-                  <span className="text-xs font-medium text-foreground flex-1 truncate min-w-[3rem]">{t.name}{t.kind === 'npc' && t.num ? <span className="text-muted-foreground font-normal"> #{t.num}</span> : null}</span>
+                  <span className={`text-xs font-medium text-foreground flex-1 truncate min-w-[3rem] ${t.kind === 'npc' ? 'max-sm:flex-none max-sm:max-w-[45%]' : ''}`}>{t.name}{t.kind === 'npc' && t.num ? <span className="text-muted-foreground font-normal"> #{t.num}</span> : null}</span>
                   {t.kind === 'npc' && (
                     <Input key={t.label ?? ''} defaultValue={t.label ?? ''} maxLength={30} aria-label={`Name players see for ${t.name}`}
                       placeholder={`${defaultNpcBase(t)} ${t.num ?? ''} (players see)`.replace('  ', ' ')}
                       title="What players call this NPC, in front of its number. Leave it empty to show Enemy or Ally. The real name stays with you."
-                      className="h-6 w-40 text-[11px] px-2"
+                      className="h-6 w-40 text-[11px] px-2 max-sm:w-auto max-sm:flex-1 max-sm:min-w-0"
                       onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                       onBlur={e => { const v = e.target.value.trim(); if (v !== (t.label ?? '')) onChange(setLabel(battle, t.id, v)); }} />
                   )}
+                  {/* phones: the rest of an NPC's row goes on a second line */}
+                  {t.kind === 'npc' && <span aria-hidden className="hidden max-sm:block basis-full h-0" />}
                   <span className="text-[10px] text-muted-foreground">{t.kind === 'pc' ? 'Player' : t.hostile ? 'Hostile NPC' : 'Friendly NPC'}</span>
                   {(t.moved ?? 0) > 0 && (
                     <button className={`text-[10px] underline underline-offset-2 ${(t.moved ?? 0) > WALK_SPEED ? 'text-red-400' : 'text-muted-foreground'}`} title="Give this token its walking speed back"
@@ -179,7 +181,7 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
                       Make {t.hostile ? 'friendly' : 'hostile'}
                     </Button>
                   )}
-                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => onChange(removeToken(battle, t.id))} aria-label={`Remove ${t.name} from the map`} title="Take off the map (the character is kept)"><X className="h-3 w-3" /></Button>
+                  <Button size="icon" variant="ghost" className="h-6 w-6 max-sm:ml-auto" onClick={() => onChange(removeToken(battle, t.id))} aria-label={`Remove ${t.name} from the map`} title="Take off the map (the character is kept)"><X className="h-3 w-3" /></Button>
                 </div>
               ))}
             </div>
