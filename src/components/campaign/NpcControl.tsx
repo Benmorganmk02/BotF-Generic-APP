@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CharacterProvider } from '../../context/CharacterContext';
 import { DiceRollProvider } from '../../context/DiceRollContext';
-import { CombatProvider } from '../../context/CombatContext';
+import { CombatProvider, useCombat } from '../../context/CombatContext';
 import { saveCampaignCharacter, syncCampaignCharacterToOriginal } from '../../lib/api/social';
 import type { GetCampaignCharactersOutputType } from '../../lib/api/social';
 import { getLocalCharacter, saveLocalCharacter } from '../../utils/storage';
@@ -69,10 +69,12 @@ function Vital({ label, value, max, onChange, onAdjust, barClass }: {
 /** A GM/NPC character controlled from the campaign page: its health, stamina and mana, and its attacks and
  * damage (the real weapon cards), without opening its sheet. Changes save by themselves to the campaign copy
  * (and the main character, like any save of that sheet). */
-export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false }: {
+export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false, turnSignal }: {
   npc: CampaignChar; onOpenSheet: () => void; onDuplicate?: () => void;
   /** Not the active character: nothing is shown, but it stays loaded, so it still saves and still takes hits on the map. */
   hidden?: boolean;
+  /** Changes each time this character's Act step begins in the turn order: its turn starts (combat starts if needed). */
+  turnSignal?: string;
   /** NPC cards (the GM's) are amber; a player's own active character is the primary colour. */
   accent?: 'npc' | 'player';
   /** Runs when this character starts combat or a new turn (its walking speed on the map comes back). */
@@ -183,7 +185,6 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
     return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush(); };
   }, []);
 
-  if (hidden) return null;
   if (!char) {
     return <div className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Could not read {npc.name}.</div>;
   }
@@ -208,7 +209,9 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
     <CharacterProvider character={char} setCharacter={setCharacter}>
     <DiceRollProvider>
     <CombatProvider onTurnStart={onTurnStart}>
-    <div className={`rounded-xl border ${accent === 'player' ? 'border-primary/40' : 'border-amber-500/30'} bg-card p-3 space-y-3`}>
+    <TurnStarter id={npc.id} signal={turnSignal} />
+    {/* Out of sight when it is not the active character: the providers above stay, so its turns and combat state carry on */}
+    {!hidden && <div className={`rounded-xl border ${accent === 'player' ? 'border-primary/40' : 'border-amber-500/30'} bg-card p-3 space-y-3`}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5 min-w-0">
           <button onClick={onToggleCollapsed} aria-expanded={!collapsed} aria-label={collapsed ? `Expand ${char.name}` : `Collapse ${char.name}`}
@@ -274,9 +277,22 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
       </Tabs>
       </>}
       <DiceResultModal />
-    </div>
+    </div>}
     </CombatProvider>
     </DiceRollProvider>
     </CharacterProvider>
   );
+}
+
+/** Starts the character's turn (or its combat) when the turn order reaches its Act step. Each step is handled once, even
+ * across reloads, so reopening the page does not take a second turn. */
+function TurnStarter({ id, signal }: { id: string; signal?: string }) {
+  const { inCombat, startCombat, newTurn } = useCombat();
+  const [handled, setHandled] = usePersistedState(`botv_turn_signal:${id}`, '', 7 * 24 * 60 * 60 * 1000);
+  useEffect(() => {
+    if (!signal || signal === handled) return;
+    setHandled(signal);
+    if (inCombat) newTurn(); else startCombat();
+  }, [signal]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }

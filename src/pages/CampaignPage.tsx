@@ -18,6 +18,10 @@ import CreateCharacterDialog from '../components/CreateCharacterDialog';
 import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
+import TurnOrder from '../components/campaign/TurnOrder';
+import { actSignal } from '../utils/turnOrder';
+import type { Initiative } from '../utils/turnOrder';
+import { getSkillTotalDice } from '../utils/mechanics';
 import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED } from '../utils/battle';
 import type { Drawing, MapEffect } from '../utils/battle';
 import type { BattleState } from '../utils/battle';
@@ -974,18 +978,18 @@ export default function CampaignPage() {
   };
   const openMap = () => { updateBattle(openedBattle(false)); toast.success('Map opened. Add NPCs from the Map panel.'); };
   const startCombat = () => {
-    const next = openedBattle(true);
+    const next = { ...openedBattle(true), turns: undefined, startedAt: new Date().toISOString() };
     updateBattle(resetMovement(next)); // a fresh 10 m for everyone
-    toast.success('Combat started. Add NPCs to the map from the Combat panel.');
+    toast.success('Combat started. Add NPCs to the map, then roll initiative in Turn order.');
   };
   const endCombat = () => {
     if (!battle) return;
-    updateBattle(resetMovement({ ...battle, combat: false }));
+    updateBattle(resetMovement({ ...battle, combat: false, turns: undefined }));
     toast.info('Combat ended. The map stays open; use Exit map to close it.');
   };
   const exitMap = () => {
     if (!battle) return;
-    updateBattle({ ...battle, active: false, combat: false });
+    updateBattle({ ...battle, active: false, combat: false, turns: undefined });
     toast.info('Map closed. The tokens and drawings are kept for next time.');
   };
 
@@ -1004,6 +1008,11 @@ export default function CampaignPage() {
       toast.success(visibility === 'hidden' ? `"${char.name}" is hidden from the other players.` : `"${char.name}" is now visible to the other players: ${visibilityLabel(visibility)}.`);
     } catch (e: any) { toast.error(e.message ?? 'Failed to change visibility'); }
   };
+
+  // Turn order: when the step moves to a character this screen runs, it becomes the active character (and a player is told)
+  const turnFocus = useRef<(id: string) => void>(() => {});
+  const turnStep = battle?.turns && battle.combat !== false ? `${battle.turns.round}:${battle.turns.phase}:${battle.turns.currentId ?? ''}` : '';
+  useEffect(() => { if (turnStep && battle?.turns?.currentId) turnFocus.current(battle.turns.currentId); }, [turnStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) {
     return (
@@ -1033,6 +1042,24 @@ export default function CampaignPage() {
     setActiveCharId(id);
     if (scroll) requestAnimationFrame(() => activePanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
+  turnFocus.current = id => {
+    const c = controllable.find(k => k.id === id);
+    if (!c) return;
+    selectActive(id);
+    const phase = battle?.turns?.phase;
+    if (!isGM) toast.info(phase === 'declare' ? `${c.name}: declare what you will do` : `${c.name}: your turn to act`, { id: 'turn-step', duration: 8000 });
+  };
+  // Initiative (first guess): an Intuition roll, 3 + WIS + Intuition dice; the successes are the initiative, and a
+  // random tie-breaker settles equal ones
+  const rollInitiative = (ids: string[]): Record<string, Initiative> => {
+    const out: Record<string, Initiative> = {};
+    for (const id of ids) {
+      const c = sheetOf(id);
+      out[id] = { v: c ? rollPool(getSkillTotalDice(c, 'intuition')).successes : 0, tb: Math.random() };
+    }
+    return out;
+  };
+  const mineIds = new Set(controllable.map(c => c.id));
 
   // Magic on the map: what the aimed spell covers and hits, and the spells just cast
   const viewer = user?.id ?? '';
@@ -1162,6 +1189,11 @@ export default function CampaignPage() {
               applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
         )}
 
+        {/* The turn order of the running combat: declare lowest first, act highest first */}
+        {battle?.active && battle.combat !== false && (
+          <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} />
+        )}
+
         {/* The active character: one set of controls (health, stamina, mana, turns, attacks) for the character picked
             here. The GM picks among the NPCs, a player among their own characters. Every other controllable character
             stays loaded out of sight, so it still saves and still takes hits on the map. */}
@@ -1185,7 +1217,7 @@ export default function CampaignPage() {
               </div>
             )}
             {controllable.map(c => (
-              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
+              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
                 onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
                 collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
             ))}

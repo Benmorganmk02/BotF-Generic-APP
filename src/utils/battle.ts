@@ -1,3 +1,6 @@
+import type { TurnState } from './turnOrder';
+import { parseTurns } from './turnOrder';
+
 /** The campaign's battle map: one shared state, written by the GM and read by everyone in the campaign. The grid
  * matches the spell map: 1 metre squares, and a medium character takes up 2x2 squares. */
 export const BATTLE_COLS = 24;
@@ -60,6 +63,8 @@ export interface BattleState {
   rows: number;
   tokens: BattleToken[];
   startedAt?: string;
+  /** The turn order of the running combat (initiative, round, Declare or Act, whose step it is). */
+  turns?: TurnState;
 }
 
 export const newBattle = (combat = true): BattleState => ({ active: true, combat, cols: BATTLE_COLS, rows: BATTLE_ROWS, tokens: [], startedAt: new Date().toISOString() });
@@ -95,7 +100,7 @@ export function parseBattle(raw: unknown): BattleState | null {
     !!t && typeof t.id === 'string' && typeof t.name === 'string' && (t.kind === 'pc' || t.kind === 'npc') && typeof t.x === 'number' && typeof t.y === 'number');
   let top = Math.max(0, ...tokens.filter(t => t.kind === 'npc').map(t => t.num ?? 0));
   const numbered = tokens.map(t => (t.kind === 'npc' && !t.num ? { ...t, num: ++top } : t));
-  return { active: b.active, combat: typeof b.combat === 'boolean' ? b.combat : b.active, cols: typeof b.cols === 'number' ? b.cols : BATTLE_COLS, rows: typeof b.rows === 'number' ? b.rows : BATTLE_ROWS, tokens: numbered, startedAt: b.startedAt, drawings: parseDrawings((b as { drawings?: unknown }).drawings), effects: parseEffects((b as { effects?: unknown }).effects) };
+  return { active: b.active, combat: typeof b.combat === 'boolean' ? b.combat : b.active, cols: typeof b.cols === 'number' ? b.cols : BATTLE_COLS, rows: typeof b.rows === 'number' ? b.rows : BATTLE_ROWS, tokens: numbered, startedAt: b.startedAt, drawings: parseDrawings((b as { drawings?: unknown }).drawings), effects: parseEffects((b as { effects?: unknown }).effects), turns: parseTurns((b as { turns?: unknown }).turns) };
 }
 
 /** How a player sees a token: their own character, an ally (other players and friendly NPCs) or an enemy. */
