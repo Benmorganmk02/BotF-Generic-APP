@@ -19,7 +19,7 @@ import CreateCharacterDialog from '../components/CreateCharacterDialog';
 import { getWorld } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
-import TurnOrder from '../components/campaign/TurnOrder';
+import TurnOrder, { TurnPanel, turnStepOf } from '../components/campaign/TurnOrder';
 import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep, setDown } from '../utils/turnOrder';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
@@ -1306,7 +1306,8 @@ export default function CampaignPage() {
   };
   const mineIds = new Set(controllable.map(c => c.id));
   // a running turn order holds the controls; without one, the panel under it does
-  const turnsRun = !!(battle?.active && battle.combat !== false && battle.turns && controllable.length > 0);
+  // (from the start of combat, before initiative is rolled, so turn order and controls are one section)
+  const turnsRun = !!(battle?.active && battle.combat !== false && controllable.length > 0);
   /** Who is coming at a character now: the acting character, if it declared this one as a target, and anyone whose
    * attack on it is waiting for its defense. */
   function threatsTo(id: string): string[] {
@@ -1510,6 +1511,9 @@ export default function CampaignPage() {
         {createPortal(<>
           {controllable.map(c => (
             <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} endSignal={battle && battle.combat === false && battle.startedAt ? battle.startedAt : undefined} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
+              step={turnsRun ? turnStepOf(battle, c.id) : undefined}
+              turnPanel={turnsRun && battle ? <TurnPanel battle={battle} charId={c.id} isGM={isGM} mine={mineIds} nameOf={nameOf} attacksFor={attacksFor} planned={planned}
+                onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onDeclare={sendDeclaration} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn} /> : undefined}
               onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
               collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
           ))}

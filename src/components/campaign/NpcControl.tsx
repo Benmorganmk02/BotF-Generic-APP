@@ -69,7 +69,7 @@ function Vital({ label, value, max, onChange, onAdjust, barClass }: {
 /** A GM/NPC character controlled from the campaign page: its health, stamina and mana, and its attacks and
  * damage (the real weapon cards), without opening its sheet. Changes save by themselves to the campaign copy
  * (and the main character, like any save of that sheet). */
-export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false, turnSignal, roundSignal, endSignal }: {
+export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false, turnSignal, roundSignal, endSignal, step, turnPanel }: {
   npc: CampaignChar; onOpenSheet: () => void; onDuplicate?: () => void;
   /** Not the active character: nothing is shown, but it stays loaded, so it still saves and still takes hits on the map. */
   hidden?: boolean;
@@ -83,6 +83,11 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   accent?: 'npc' | 'player';
   /** Runs when this character starts combat or a new turn (its walking speed on the map comes back). */
   onTurnStart?: () => void;
+  /** Its step in the running turn order: declaring (the Declare tab opens), acting (attacks open), or waiting
+   * (reactions only; attacks wait for its turn). Undefined without a turn order: everything is open. */
+  step?: 'declare' | 'act' | 'wait';
+  /** The turn part for its step: the declaration form, or what it declared and End turn. */
+  turnPanel?: React.ReactNode;
   /** Collapsed: just the name. The card keeps saving while it is collapsed. */
   collapsed?: boolean; onToggleCollapsed?: () => void;
 }) {
@@ -93,6 +98,8 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   // a Shield picked from the Reactions list opens the Magic tab's builder with it chosen
   const [shieldPreset, setShieldPreset] = useState<{ bolt: string; n: number } | undefined>(undefined);
 
+  // its declare step opens the Declare tab; after declaring (or once its step is over) the tab goes away
+  useEffect(() => { if (step === 'declare' && turnPanel) setTab('declare'); }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(char);
   latest.current = char;
   // health at 0 takes the character out of active play on the map; healed back above 0 brings it back
@@ -216,6 +223,11 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
 
   // Opening the sheet waits for any pending save, so the sheet loads what you just changed
   const openSheet = async () => { await persistRef.current(); if (inFlight.current) await inFlight.current; onOpenSheet(); };
+  // the tabs follow the turn order: Declare only on its declare step, Attack only when it may act
+  const showDeclare = step === 'declare' && !!turnPanel;
+  const attackOpen = step === undefined || step === 'act';
+  const shownTab = tab === 'declare' ? (showDeclare ? 'declare' : 'weapons')
+    : tab === 'attack' ? (combat?.battle?.active && attackOpen ? 'attack' : 'weapons') : tab;
   const statusLabel = status === 'saving' ? 'Saving...' : status === 'dirty' ? 'Unsaved' : status === 'error' ? 'Save failed, retrying' : 'Saved';
 
   return (
@@ -274,9 +286,13 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
       <ReactionsPanel threats={combat?.threatsTo(npc.id) ?? []} pending={combat?.pendingDefenses(npc.id) ?? 0}
         onShield={() => { setTab('magic'); setShieldPreset(p => ({ bolt: 'shield', n: (p?.n ?? 0) + 1 })); }} />
 
-      <Tabs value={tab === 'attack' && !combat?.battle?.active ? 'weapons' : tab} onValueChange={setTab}>
+      {/* on its turn to act: what it declared, its declared move, End turn */}
+      {step === 'act' && turnPanel}
+
+      <Tabs value={shownTab} onValueChange={setTab}>
         <TabsList className="h-8 w-full">
-          {combat?.battle?.active && <TabsTrigger value="attack" className="flex-1 text-xs py-1 px-1">Attack</TabsTrigger>}
+          {showDeclare && <TabsTrigger value="declare" className="flex-1 text-xs py-1 px-1 data-[state=active]:bg-amber-500 data-[state=active]:text-black">Declare</TabsTrigger>}
+          {combat?.battle?.active && <TabsTrigger value="attack" disabled={!attackOpen} title={attackOpen ? undefined : 'Attacks open on its turn to act'} className="flex-1 text-xs py-1 px-1">Attack</TabsTrigger>}
           <TabsTrigger value="weapons" className="flex-1 text-xs py-1 px-1">Weapons</TabsTrigger>
           <TabsTrigger value="magic" className="flex-1 text-xs py-1 px-1">Magic</TabsTrigger>
           <TabsTrigger value="abilities" className="flex-1 text-xs py-1 px-1">Abilities</TabsTrigger>
@@ -291,6 +307,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
           </div>
           <NpcAttacks />
         </TabsContent>
+        {showDeclare && <TabsContent value="declare" className="mt-2">{turnPanel}</TabsContent>}
         {combat?.battle?.active && <TabsContent value="attack" className="mt-2"><NpcAttack onOpenMagic={() => setTab('magic')} /></TabsContent>}
         <TabsContent value="magic" className="mt-2"><NpcMagic preset={shieldPreset} /></TabsContent>
         <TabsContent value="abilities" className="mt-2"><NpcAbilities /></TabsContent>

@@ -53,20 +53,17 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   const current = t?.currentId ? battle.tokens.find(k => k.id === t.currentId) : undefined;
   // whoever runs the character whose step it is declares for it (the GM can declare for anyone, for a missing player)
   const canDeclare = !!(t && t.phase === 'declare' && current && (mine.has(current.id) || isGM));
-  const describe = (d: Declaration) => {
-    const kind = DECL_KINDS.find(k => k.key === d.kind)?.label ?? d.kind;
-    const who = d.targets.map(nameOf).filter(Boolean).join(', ');
-    const tok = battle.tokens.find(k => k.id === Object.keys(decl).find(id => decl[id] === d));
-    const mv = d.move && tok ? ` · moves ${stepCost(tok, d.move)} m` : '';
-    return `${kind}${d.kind === 'attack' && d.attackName ? ` with ${d.attackName}` : ''}${who ? ` → ${who}` : ''}${mv}${d.note ? ` · "${d.note}"` : ''}`;
-  };
+  const describe = (d: Declaration) => describeDecl(battle, nameOf, Object.keys(decl).find(id => decl[id] === d) ?? '', d);
+  // a character whose controls show in this section declares and acts from its own card; anyone else (the GM running
+  // a player's character for them) does it here
+  const inCard = (id?: string) => !!(card && id && controls?.some(c => c.id === id));
   const nextLabel = !t || !order.length ? 'Next' : t.phase === 'move' ? 'Start the next round' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Last moves';
 
   return (
     <div className="rounded-xl border border-primary/30 bg-card p-3 space-y-2">
       <div className="flex items-center gap-2 flex-wrap">
         <ListOrdered className="h-4 w-4 text-primary shrink-0" />
-        <h2 className="text-sm font-semibold text-foreground">Turn order</h2>
+        <h2 className="text-sm font-semibold text-foreground">{card ? 'Combat' : 'Turn order'}</h2>
         {t && order.length > 0 && (
           <span className="text-xs text-muted-foreground">
             Round {t.round} · <span className={`font-semibold ${t.phase === 'declare' ? 'text-amber-400' : t.phase === 'act' ? 'text-emerald-400' : 'text-sky-400'}`}>{t.phase === 'declare' ? 'Declare' : t.phase === 'act' ? 'Act' : 'Last moves'}</span>
@@ -130,14 +127,14 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
           })}
         </ol>
       )}
-      {canDeclare && current && (
+      {canDeclare && current && !inCard(current.id) && (
         <DeclareForm key={`${t!.round}:${current.id}`} name={nameOf(current.id)} selfId={current.id} tokens={battle.tokens.filter(k => k.id !== current.id && !k.down)}
           nameOf={nameOf} attacks={attacksFor(current.id)} attackers={meleeAttackersOf(battle, current.id)}
           plan={planned[current.id] ? { ...planned[current.id], cost: stepCost(current, planned[current.id]), left: battle.combat === false ? null : movementLeft(current) } : undefined}
           onClearPlan={() => onClearPlan(current.id)} gmForPlayer={isGM && !mine.has(current.id)} onDeclare={d => onDeclare(current.id, d)} />
       )}
       {/* the acting character's player (or the GM) ends its turn; after the last one a new round starts by itself */}
-      {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && (
+      {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && !inCard(current.id) && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-600/90 text-white" onClick={() => onEndTurn(current.id)}>
             End {nameOf(current.id)}'s turn
@@ -151,7 +148,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
         </p>
       )}
       {/* on its turn to act, a character with a declared move can make it in one tap */}
-      {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && decl[current.id]?.move && (decl[current.id].move!.x !== current.x || decl[current.id].move!.y !== current.y) && (
+      {t?.phase === 'act' && current && (mine.has(current.id) || isGM) && !inCard(current.id) && decl[current.id]?.move && (decl[current.id].move!.x !== current.x || decl[current.id].move!.y !== current.y) && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onMoveNow(current.id, decl[current.id].move!.x, decl[current.id].move!.y)}>
             Make the declared move ({stepCost(current, decl[current.id].move!)} m)
@@ -185,12 +182,8 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                 </Button>
               ))}
             </div>
-            {shown && (
-              <p className="text-[11px] text-muted-foreground">
-                {acting ? (decl[shown.id] ? `${shown.name}'s turn to act. Declared: ${describe(decl[shown.id])}. Follow it through below (the declared attack is picked for you), or change it: use any tab. Then End turn above.` : `${shown.name}'s turn to act. Nothing was declared: do what you like below, then End turn above.`)
-                  : declaring ? `${shown.name} is declaring (above). Its controls are below.`
-                  : `Not ${shown.name}'s step: use these for reactions (a defense roll, a Shield spell) or to check its sheet.`}
-              </p>
+            {shown && !acting && !declaring && t && order.length > 0 && (
+              <p className="text-[11px] text-muted-foreground">Not {shown.name}'s step: its reactions (a defense roll, a Shield spell) work any time; attacks open on its turn to act.</p>
             )}
             {card}
           </div>
@@ -267,6 +260,71 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPl
         <Button size="sm" className="h-8 gap-1" onClick={submit} disabled={aims && kind === 'attack' && !targets.length}><Megaphone className="h-3.5 w-3.5" />Declare</Button>
         <span className="text-[11px] text-muted-foreground">Everyone sees it. Characters with higher initiative declare after you and can react.</span>
       </div>
+    </div>
+  );
+}
+
+/** One line for a declaration: what, with which weapon, at whom, how far it moves, and the note. */
+export function describeDecl(battle: BattleState, nameOf: (id: string) => string, charId: string, d: Declaration): string {
+  const kind = DECL_KINDS.find(k => k.key === d.kind)?.label ?? d.kind;
+  const who = d.targets.map(nameOf).filter(Boolean).join(', ');
+  const tok = battle.tokens.find(k => k.id === charId);
+  const mv = d.move && tok ? ` · moves ${stepCost(tok, d.move)} m` : '';
+  return `${kind}${d.kind === 'attack' && d.attackName ? ` with ${d.attackName}` : ''}${who ? ` → ${who}` : ''}${mv}${d.note ? ` · "${d.note}"` : ''}`;
+}
+
+/** Which step of the turn order a character is on: declaring, acting, or waiting (reactions only). Undefined
+ * when no turn order is running. */
+export type TurnStepOf = 'declare' | 'act' | 'wait' | undefined;
+export function turnStepOf(battle: BattleState | null | undefined, id: string): TurnStepOf {
+  const t = battle?.active && battle.combat !== false ? battle.turns : undefined;
+  if (!t) return undefined;
+  if (t.currentId === id && t.phase === 'declare') return 'declare';
+  if (t.currentId === id && t.phase === 'act') return 'act';
+  return 'wait';
+}
+
+/** The turn part of a character's card, shown on its own step: the declaration form while it declares; while it
+ * acts, what it declared, its declared move in one tap, and End turn. */
+export function TurnPanel({ battle, charId, isGM, mine, nameOf, attacksFor, planned, onClearPlan, onDeclare, onMoveNow, onEndTurn }: {
+  battle: BattleState; charId: string; isGM: boolean; mine: ReadonlySet<string>; nameOf: (id: string) => string;
+  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean }[];
+  planned: Record<string, { x: number; y: number }>; onClearPlan: (charId: string) => void;
+  onDeclare: (charId: string, d: Declaration) => void;
+  onMoveNow: (charId: string, x: number, y: number) => void; onEndTurn: (charId: string) => void;
+}) {
+  const t = battle.turns;
+  const me = battle.tokens.find(k => k.id === charId);
+  const step = turnStepOf(battle, charId);
+  if (!t || !me || !step || step === 'wait') return null;
+  const d = t.decl?.[charId];
+  if (step === 'declare') {
+    return (
+      <DeclareForm key={`${t.round}:${charId}`} name={nameOf(charId)} selfId={charId} tokens={battle.tokens.filter(k => k.id !== charId && !k.down)}
+        nameOf={nameOf} attacks={attacksFor(charId)} attackers={meleeAttackersOf(battle, charId)}
+        plan={planned[charId] ? { ...planned[charId], cost: stepCost(me, planned[charId]), left: battle.combat === false ? null : movementLeft(me) } : undefined}
+        onClearPlan={() => onClearPlan(charId)} gmForPlayer={isGM && !mine.has(charId)} onDeclare={dd => onDeclare(charId, dd)} />
+    );
+  }
+  const order = phaseOrder(battle, 'act');
+  const last = order.length > 0 && order[order.length - 1].id === charId;
+  const moveLeft = d?.move && (d.move.x !== me.x || d.move.y !== me.y) ? d.move : undefined;
+  return (
+    <div className="rounded-md border border-emerald-500/60 bg-emerald-500/5 p-2 space-y-1.5 text-xs">
+      <p className="font-semibold text-foreground">{nameOf(charId)}'s turn to act</p>
+      <p className="text-[11px] text-muted-foreground break-words">
+        {d ? <>Declared: <span className="text-foreground">{describeDecl(battle, nameOf, charId, d)}</span>. Follow it through below (the declared attack is picked for you), or change it: use any tab.</>
+          : 'Nothing was declared: do what you like below.'}
+      </p>
+      <div className="flex items-center gap-2 flex-wrap">
+        {moveLeft && (
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onMoveNow(charId, moveLeft.x, moveLeft.y)}>
+            Make the declared move ({stepCost(me, moveLeft)} m)
+          </Button>
+        )}
+        <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-600/90 text-white" onClick={() => onEndTurn(charId)}>End {nameOf(charId)}'s turn</Button>
+      </div>
+      {last && <p className="text-[11px] text-muted-foreground">Last to act: then anyone with walking left can still move, and the next round starts.</p>}
     </div>
   );
 }
