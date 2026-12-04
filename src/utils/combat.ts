@@ -19,7 +19,7 @@ import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
 import { gunVolley, gunFamiliarity, gunProfLevel } from './gunFamiliarity';
 export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, rollsPerTarget, targetsNote } from './multiTarget';
-export { FAMILIARITY_MAX, semiTargetPenalty, targetPenalty, targetRolls, targetNote, fullAutoAttacks, fullAutoNote, fullAutoFreeBullets, shotTimeUsed, shotStaminaCost, gunFamiliarity, gunProfLevel, gunVolley } from './gunFamiliarity';
+export { FAMILIARITY_MAX, semiTargetPenalty, targetPenalty, targetRolls, targetNote, fullAutoAttacks, fullAutoNote, fullAutoFreeBullets, fullAutoMaxTargets, shotTimeUsed, shotStaminaCost, gunFamiliarity, gunProfLevel, gunVolley } from './gunFamiliarity';
 export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst } from './burstFire';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and

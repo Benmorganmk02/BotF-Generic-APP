@@ -8,7 +8,7 @@ const MODE_HINT: Record<FireMode, string> = {
   semi: 'Each shot is its own attack and uses one round. Familiarity sets the shots per round; each extra target takes one shot\'s time and -2 dice at it (Proficiency lowers that).',
   burst: '',
   single: 'Single-action: cock the hammer for each shot. Retargeting is free while you cock it; each extra target takes -2 dice and 1 disadvantage (Proficiency lowers both).',
-  full: 'Choose how many bullets; every 2 bullets are an attack at one target. Later attacks lose dice (Proficiency lowers it); past the bullets Familiarity allows, every 2 add 1 disadvantage.',
+  full: 'Choose how many bullets; every 2 bullets are an attack at one target (2 targets from Familiarity 2). Later attacks lose more and more dice (Proficiency lowers it); past the bullets Familiarity allows, every 2 add 1 disadvantage.',
 };
 
 /** The fire mode switch on an automatic gun (sheet weapon card, NPC card, battle map Attack tab). Saves the choice on

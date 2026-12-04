@@ -44,9 +44,11 @@ export const SHOTS_BY_FAMILIARITY: Record<FamiliarityKind, number[]> = {
 const FREE_SHOTS: Partial<Record<FamiliarityKind, number[]>> = { bolt: [1, 1, 1, 2, 2, 3] };
 /** Turning to another target takes the time of this many shots: one on semi-auto (it chambers fast, so aiming takes a
  * shot's time); none on bolt, lever, pump and single-action (you aim while you rechamber). */
+/** The most targets per round for an action type, past what its shots allow (bolt-action: 3). */
+const MAX_TARGETS: Partial<Record<FamiliarityKind, number>> = { bolt: 3 };
 export const TARGET_SWITCH_SHOTS: Record<FamiliarityKind, number> = { semi: 1, full: 1, bolt: 0, lever: 0, pump: 0, single: 0 };
-/** Action types that also take disadvantage at each extra target (the original multi-target rule). Bolt is a first
- * guess (Amdrick named lever, pump and single-action). */
+/** Action types that also take disadvantage at each extra target (the original multi-target rule). Bolt follows it too
+ * (confirmed), with at most 3 targets. */
 const TARGET_DISADVANTAGE: Record<FamiliarityKind, boolean> = { semi: false, full: false, bolt: true, lever: true, pump: true, single: true };
 
 const clampLvl = (n: number) => Math.max(0, Math.min(FAMILIARITY_MAX, Math.floor(n || 0)));
@@ -79,7 +81,7 @@ export function gunVolley(c: Character, g: Firearm): { kind: FamiliarityKind; la
   if (!k) return null;
   const lvl = gunFamiliarity(c, g);
   const shots = shotsPerRound(k, lvl);
-  return { kind: k, label: familiarityLabel(k), familiarity: lvl, profLevel: gunProfLevel(c, g), shots, freeShots: freeShotsPerRound(k, lvl), maxTargets: maxTargetsFor(shots, TARGET_SWITCH_SHOTS[k]), switchShots: TARGET_SWITCH_SHOTS[k] };
+  return { kind: k, label: familiarityLabel(k), familiarity: lvl, profLevel: gunProfLevel(c, g), shots, freeShots: freeShotsPerRound(k, lvl), maxTargets: Math.min(MAX_TARGETS[k] ?? Infinity, maxTargetsFor(shots, TARGET_SWITCH_SHOTS[k])), switchShots: TARGET_SWITCH_SHOTS[k] };
 }
 
 /** Dice off the attack at target `index` (0 = the first target): 2 per extra target, less 1 for each Proficiency level
@@ -122,25 +124,38 @@ export function targetNote(kind: FamiliarityKind, targets: number, profLevel = 0
 // ── Full-auto ────────────────────────────────────────────────────────────────
 /** Amdrick (2026-12-04): choose how many bullets to fire. Every 2 bullets are one attack (its own roll). The first 2
  * bullets come with no disadvantage, and each Familiarity level adds 2 more (Lvl 1: 4, Lvl 2: 6, Lvl 3: 8...); after
- * that, each 2 bullets add 1 level of disadvantage. Each attack after the first also loses dice: -2, -3, -4... (first
- * reading, to confirm), less 1 per Proficiency level like semi-auto (each level reaching one attack further).
- * First guesses: all the attacks go at one target; an odd last bullet is an attack of its own; a hit does one damage
- * roll; the target makes one defense roll against all of them. */
+ * that, each 2 bullets add 1 level of disadvantage.
+ * Dice: each attack after the first adds a step, and the steps stack: 2nd -2, 3rd -2-3 = -5, 4th -5-4 = -9. Each
+ * Proficiency level takes 1 off each step, reaching one step further per level (a step never drops below 1): Prof 1
+ * steps 1/2/3 (4th -6), Prof 2 steps 1/1/2 (4th -4), and so on.
+ * Targets: from Familiarity 2 the attacks can go at 2 targets; those at the 2nd target lose 1 more die. (Suppressing
+ * fire comes later.)
+ * First guesses: the attacks go in order, the 1st target's first, then the 2nd target's; an odd last bullet is an
+ * attack of its own; a hit does one damage roll; each target makes one defense roll against all its attacks. */
 export const fullAutoFreeBullets = (familiarity: number) => 2 + 2 * clampLvl(familiarity);
-export interface FullAutoAttack { attack: number; bullets: number; dicePenalty: number; disLvl: number }
-export function fullAutoAttacks(bullets: number, familiarity = 0, profLevel = 0): FullAutoAttack[] {
+/** The most targets full-auto can spread over: 2 from Familiarity 2. */
+export const fullAutoMaxTargets = (familiarity: number) => (clampLvl(familiarity) >= 2 ? 2 : 1);
+/** Extra dice an attack at the 2nd target loses. */
+export const FULL_AUTO_SECOND_TARGET_DICE = 1;
+/** The dice step that attack `index` (0 = the first) adds: index + 1, less min(Proficiency, index). */
+const fullAutoStep = (index: number, profLevel: number) => (index <= 0 ? 0 : Math.max(1, index + 1 - Math.min(clampLvl(profLevel), index)));
+export interface FullAutoAttack { attack: number; bullets: number; dicePenalty: number; disLvl: number; target: 1 | 2 }
+/** `atSecond`: how many of the attacks (the last ones) go at a 2nd target. */
+export function fullAutoAttacks(bullets: number, familiarity = 0, profLevel = 0, atSecond = 0): FullAutoAttack[] {
   const n = Math.max(0, Math.floor(bullets));
+  const count = Math.ceil(n / 2);
+  const second = fullAutoMaxTargets(familiarity) >= 2 ? Math.max(0, Math.min(count - 1, atSecond)) : 0;
   const freeAttacks = fullAutoFreeBullets(familiarity) / 2;
-  return Array.from({ length: Math.ceil(n / 2) }, (_, i) => ({
-    attack: i + 1,
-    bullets: Math.min(2, n - 2 * i),
-    dicePenalty: i === 0 ? 0 : Math.max(1, i + 1 - Math.min(clampLvl(profLevel), i)),
-    disLvl: Math.max(0, i + 1 - freeAttacks),
-  }));
+  let total = 0;
+  return Array.from({ length: count }, (_, i) => {
+    total += fullAutoStep(i, profLevel);
+    const target: 1 | 2 = i >= count - second ? 2 : 1;
+    return { attack: i + 1, bullets: Math.min(2, n - 2 * i), dicePenalty: total + (target === 2 ? FULL_AUTO_SECOND_TARGET_DICE : 0), disLvl: Math.max(0, i + 1 - freeAttacks), target };
+  });
 }
 /** In words: "6 bullets = 3 attacks: 2nd -2 dice; 3rd -3 dice, 1 disadvantage". */
-export function fullAutoNote(bullets: number, familiarity = 0, profLevel = 0): string {
-  const at = fullAutoAttacks(bullets, familiarity, profLevel);
-  const parts = at.slice(1).map(a => `${ordinal(a.attack)} ${[a.dicePenalty ? `-${a.dicePenalty} dice` : '', a.disLvl ? `${a.disLvl} disadvantage` : ''].filter(Boolean).join(', ') || 'no penalty'}`);
+export function fullAutoNote(bullets: number, familiarity = 0, profLevel = 0, atSecond = 0): string {
+  const at = fullAutoAttacks(bullets, familiarity, profLevel, atSecond);
+  const parts = at.slice(1).map(a => `${ordinal(a.attack)}${a.target === 2 ? ' (2nd target)' : ''} ${[a.dicePenalty ? `-${a.dicePenalty} dice` : '', a.disLvl ? `${a.disLvl} disadvantage` : ''].filter(Boolean).join(', ') || 'no penalty'}`);
   return `Full-auto, ${bullets} bullet${bullets === 1 ? '' : 's'} = ${at.length} attack${at.length === 1 ? '' : 's'} (no disadvantage for the first ${fullAutoFreeBullets(familiarity)})${parts.length ? `: ${parts.join('; ')}` : ''}`;
 }

@@ -49,7 +49,7 @@ export const isSingleShot = (o: RuleOf) => o.kind === 'ranged' && !o.automatic &
 export const rollsPerTarget = (o: RuleOf) => isSingleShot(o) || (o.kind === 'ranged' && !!o.burst);
 /** The note for any attack on several targets, by its rule. */
 export const targetsNote = (o: (RuleOf & { freeTargets?: number }) | null | undefined, targets: number, ignore = false) =>
-  o?.fullAuto ? 'Full-auto fires at one target (choose the bullets on the Attack tab; every 2 bullets are an attack).'
+  o?.fullAuto ? `Full-auto: every 2 bullets are an attack; ${o.fullAuto.familiarity >= 2 ? 'up to 2 targets (attacks at the 2nd lose 1 more die)' : 'one target (2 from Familiarity 2)'}. Choose the bullets on the Attack tab.`
     : o?.volley ? `${targetNote(o.volley.kind, targets, o.volley.profLevel, o.volley.shots, ignore, o.burst ? 'Burst' : o.volley.label)}${o.burst ? `. Each burst goes at one target (${burstNote()})` : ''}`
     : o?.burst ? `A burst goes at one target (${burstNote()}).`
     : o && isSingleShot(o) ? singleShotNote(targets, o.freeTargets ?? 0, ignore) : multiTargetNote(targets, o?.freeTargets ?? 0, ignore);

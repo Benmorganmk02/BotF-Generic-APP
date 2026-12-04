@@ -5,7 +5,7 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, targetPenalty, shotTimeUsed, shotStaminaCost, fullAutoAttacks, fullAutoNote } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, targetPenalty, shotTimeUsed, shotStaminaCost, fullAutoAttacks, fullAutoNote, fullAutoMaxTargets } from '../../utils/combat';
 import FireModePicker from '../sheet/FireModePicker';
 import type { CombatExchange } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
@@ -61,6 +61,8 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   // full-auto: how many bullets to fire (every 2 are an attack)
   const fullAuto = chosen?.kind === 'ranged' ? chosen.fullAuto ?? null : null;
   const [faWant, setFaWant] = useState(6);
+  // with 2 targets (Familiarity 2+): how many of the attacks (the last ones) go at the 2nd
+  const [faSecond, setFaSecond] = useState(1);
   const engaged = perTarget ? targetIds.length : targetIds.length + attackers.length;
   useEffect(() => { if (targeting && engaged !== opponents) setOpponents(Math.max(1, engaged)); }, [engaged, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -118,10 +120,11 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   const volleyPen = (i: number) => (volley ? targetPenalty(volley.kind, i, volley.profLevel, noPenalty) : { dice: 0, disLvl: 0 });
   const volleyDice = (i: number) => Math.max(0, dice - volleyPen(i).dice);
   const faBullets = gun && fullAuto ? Math.max(1, Math.min(faWant, getRoundsLeft(gun))) : 0;
-  const faAttacks = fullAuto ? fullAutoAttacks(faBullets, fullAuto.familiarity, fullAuto.profLevel) : [];
+  const faTwo = !!fullAuto && picked.length === 2 && fullAutoMaxTargets(fullAuto.familiarity) >= 2;
+  const faAttacks = fullAuto ? fullAutoAttacks(faBullets, fullAuto.familiarity, fullAuto.profLevel, faTwo ? faSecond : 0) : [];
   const roundsNeeded = gun ? (fullAuto ? faBullets : volley ? (burst ? (totalPulls <= 1 ? Math.max(1, bullets) : totalPulls * 3) : Math.max(1, totalPulls)) : singleShot ? Math.max(1, picked.length) : 1) : 0;
   const noAction = inCombat && actionsLeft <= 0;
-  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : fullAuto && picked.length > 1 ? 'Full-auto fires at one target: pick just one' : volley && timeUsed > volley.shots ? `That takes ${timeUsed} ${burst ? 'bursts' : 'shots'}' time; ${volley.label} Familiarity ${volley.familiarity} gives ${volley.shots} this round` : staminaCost > c.stamina.current ? `Needs ${staminaCost} stamina (${c.stamina.current} left)` : dice <= 0 ? 'No dice to roll'
+  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : fullAuto && picked.length > fullAutoMaxTargets(fullAuto.familiarity) ? (fullAutoMaxTargets(fullAuto.familiarity) === 1 ? 'Full-auto fires at one target below Familiarity 2: pick just one' : 'Full-auto fires at 2 targets at most') : fullAuto && faTwo && faAttacks.length < 2 ? 'Fire at least 3 bullets to reach a 2nd target' : volley && timeUsed > volley.shots ? `That takes ${timeUsed} ${burst ? 'bursts' : 'shots'}' time; ${volley.label} Familiarity ${volley.familiarity} gives ${volley.shots} this round` : staminaCost > c.stamina.current ? `Needs ${staminaCost} stamina (${c.stamina.current} left)` : dice <= 0 ? 'No dice to roll'
     : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn'
     : gun && getRoundsLeft(gun) < roundsNeeded ? `Only ${getRoundsLeft(gun)} round${getRoundsLeft(gun) === 1 ? '' : 's'} loaded for ${roundsNeeded} shots` : (locked ?? '');
 
@@ -155,7 +158,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
         const n = Math.max(0, dice - a.dicePenalty);
         const r = rollPool(n, adv, { disLvl: a.disLvl });
         const extra = [a.dicePenalty ? `-${a.dicePenalty} dice` : '', a.disLvl ? `${a.disLvl} disadvantage` : ''].filter(Boolean).join(', ');
-        link.attack({ ...make(target, `${chosen.name} (full-auto, attack ${a.attack} of ${faAttacks.length}, ${a.bullets} bullet${a.bullets === 1 ? '' : 's'}${extra ? `, ${extra}` : ''})`, n, r), burst: { id, bullet: a.attack, of: faAttacks.length } });
+        link.attack({ ...make(a.target === 2 && picked[1] ? picked[1] : target, `${chosen.name} (full-auto, attack ${a.attack} of ${faAttacks.length}${a.target === 2 ? ', 2nd target -1 die' : ''}, ${a.bullets} bullet${a.bullets === 1 ? '' : 's'}${extra ? `, ${extra}` : ''})`, n, r), burst: { id, bullet: a.attack, of: faAttacks.length } });
       });
       return;
     }
@@ -273,7 +276,15 @@ export default function NpcAttack({ onOpenMagic, locked }: {
             <span className="font-bold w-5 text-center">{faBullets}</span>
             <Button size="sm" variant="outline" className="h-5 w-5 p-0 text-xs" aria-label="More bullets" disabled={faBullets >= getRoundsLeft(gun)} onClick={() => setFaWant(faBullets + 1)}>+</Button>
           </div>
-          <p className="text-muted-foreground">{fullAutoNote(faBullets, fullAuto.familiarity, fullAuto.profLevel)}. One target.</p>
+          {faTwo && faAttacks.length >= 2 && (
+            <div className="flex items-center gap-1 flex-wrap text-foreground">Attacks at {link.nameOf(picked[1].token.id)}
+              <Button size="sm" variant="outline" className="h-5 w-5 p-0 text-xs" aria-label="Fewer at the 2nd target" disabled={faSecond <= 1} onClick={() => setFaSecond(Math.min(faSecond, faAttacks.length - 1) - 1)}>-</Button>
+              <span className="font-bold w-5 text-center">{Math.min(faSecond, faAttacks.length - 1)}</span>
+              <Button size="sm" variant="outline" className="h-5 w-5 p-0 text-xs" aria-label="More at the 2nd target" disabled={faSecond >= faAttacks.length - 1} onClick={() => setFaSecond(faSecond + 1)}>+</Button>
+              <span className="text-muted-foreground">(the last ones; each loses 1 more die)</span>
+            </div>
+          )}
+          <p className="text-muted-foreground">{fullAutoNote(faBullets, fullAuto.familiarity, fullAuto.profLevel, faTwo ? faSecond : 0)}. {fullAutoMaxTargets(fullAuto.familiarity) >= 2 ? 'Up to 2 targets.' : 'One target (2 from Familiarity 2).'}</p>
         </div>
       )}
       {volley && picked.length > 0 && (

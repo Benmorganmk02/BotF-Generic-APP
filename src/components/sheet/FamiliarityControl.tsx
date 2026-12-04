@@ -19,7 +19,7 @@ export default function FamiliarityControl({ gun, compact = false }: { gun: Fire
   const stamina = v.shots > v.freeShots ? ` (${v.shots - v.freeShots === 1 ? `the ${v.shots === 2 ? '2nd' : '3rd'}` : `the last ${v.shots - v.freeShots}`} costs 1 stamina)` : '';
   const info = gunUsesFamiliarity(gun)
     ? `${v.shots} ${what} per round${stamina}, up to ${v.maxTargets} target${v.maxTargets === 1 ? '' : 's'} (${v.switchShots ? `turning to another target takes one ${one}'s time` : 'retargeting is free while rechambering'})`
-    : `Full-auto: the first ${fullAutoFreeBullets(lvl)} bullets come with no disadvantage; every 2 after that add 1 level.`;
+    : `Full-auto: the first ${fullAutoFreeBullets(lvl)} bullets come with no disadvantage; every 2 after that add 1 level. ${lvl >= 2 ? 'Up to 2 targets.' : 'One target (2 from Lvl 2).'}`;
   return (
     <div className="space-y-0.5" data-familiarity={lvl}>
       <div className="flex items-center gap-1 flex-wrap" title={`${v.label} Familiarity: how fast you can shoot guns with this action. The GM sets it.`}>
