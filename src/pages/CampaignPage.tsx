@@ -57,6 +57,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { Swords, Copy, ArrowLeft, Crown, UserPlus, Sword, Trash2, Edit, Eye, Plus, UserCheck, Mail, Map as MapIcon } from 'lucide-react';
 import { toast } from 'sonner';
+import { useHoldReload } from '@/utils/appUpdate';
 
 type CampaignChar = GetCampaignCharactersOutputType['characters'][0];
 type Friend = GetFriendRequestsOutputType['friends'][0];
@@ -574,6 +575,8 @@ export default function CampaignPage() {
   const [dupTarget, setDupTarget] = useState<CampaignChar | null>(null);
   // The shared battle map. The GM writes it, a player moves only their own token, and everyone gets changes live.
   const [battle, setBattleState] = useState<BattleState | null>(null);
+  // Map combat is running: never reload by itself to update (the update banner shows instead)
+  useHoldReload(!!battle?.active && battle.combat !== false, 'map combat');
   const battleSave = useRef<{ timer?: number; latest?: BattleState | null }>({});
   const playerMove = useRef<{ pending?: { id: string; x: number; y: number; cost: number }; busy?: boolean; timer?: number }>({});
   const battleRef = useRef<BattleState | null>(null); // always the newest map (a drag started earlier must not write an old copy)

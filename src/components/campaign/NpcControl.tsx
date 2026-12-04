@@ -22,6 +22,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { usePersistedState } from '../../utils/usePersistedState';
 import { NpcMagic, NpcAbilities, NpcArmor, NpcSkills, ReactionsPanel } from './NpcTabs';
 import { toast } from 'sonner';
+import { useHoldReload } from '@/utils/appUpdate';
 
 type CampaignChar = GetCampaignCharactersOutputType['characters'][0];
 
@@ -93,6 +94,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
 }) {
   const [char, setChar] = useState<Character | null>(() => parseCharacter(npc));
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
+  useHoldReload(status !== 'saved', 'unsaved NPC changes');
   // Which tab (Weapons, Magic, Abilities, Armor) this NPC was last on, kept on this device
   const [tab, setTab] = usePersistedState(`botv_npc_tab:${npc.id}`, 'weapons', 365 * 24 * 60 * 60 * 1000);
   // a Shield picked from the Reactions list opens the Magic tab's builder with it chosen

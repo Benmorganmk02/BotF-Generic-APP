@@ -24,6 +24,7 @@ import SaveTargetsMenu from './sheet/SaveTargetsMenu';
 import type { SyncTarget } from './sheet/SaveTargetsMenu';
 import DiceRollPanel from './dice/DiceRollPanel';
 import DiceResultModal from './dice/DiceResultModal';
+import { useHoldReload } from '@/utils/appUpdate';
 
 interface Props {
   initialCharacter: Character;
@@ -96,6 +97,8 @@ export default function CharacterSheet({ initialCharacter, onSave, onHome, campa
   const queued = useRef(false);
   const errorShown = useRef(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
+  // Don't let an app update reload the page while changes are still being saved
+  useHoldReload(saveStatus !== 'saved', 'unsaved character changes');
 
   const runSave = async (silent: boolean) => {
     if (readOnly) return;
