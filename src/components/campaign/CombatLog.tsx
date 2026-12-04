@@ -127,7 +127,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, needs
             ? ex.outcome.hit ? `The spell lands: ${ex.outcome.net} point${ex.outcome.net === 1 ? '' : 's'} get${ex.outcome.net === 1 ? 's' : ''} through.` : ex.shield ? 'The shield stopped all of it.' : `${whom} avoided it.`
             : !ex.outcome.hit
               ? ex.outcome.challenge !== undefined ? `Miss: it needed more than ${ex.outcome.challenge} success${ex.outcome.challenge === 1 ? '' : 'es'}.` : `No hit: equal or fewer successes than ${whom}'s.`
-              : `${ex.outcome.tier ? `${hitTierLabel(ex.outcome.tier)}! ` : 'Hit! '}Won by ${ex.outcome.net}${ex.outcome.challenge !== undefined ? ` over ${ex.outcome.challenge}` : ''}. ${ex.outcome.armor ? `Armor ${ex.outcome.armor}${ex.damage.ap ? ` (AP ${ex.damage.ap > 0 ? '+' : ''}${ex.damage.ap}: counts as ${effectiveArmor(ex.outcome.armor, ex.damage.ap)})` : ''}: ${ex.outcome.through > 0 ? `${ex.outcome.through} get${ex.outcome.through === 1 ? 's' : ''} through.` : 'it stops the damage but is worn down.'}` : 'No armor there.'}`}
+              : `${ex.outcome.tier ? `${hitTierLabel(ex.outcome.tier)}! ` : 'Hit! '}Won by ${ex.outcome.net}${ex.outcome.challenge !== undefined ? ` over ${ex.outcome.challenge}` : ''}. ${ex.outcome.armor ? `Armor ${ex.outcome.armor}${ex.damage.ap ? ` (AP ${ex.damage.ap > 0 ? '+' : ''}${ex.damage.ap}: counts as ${effectiveArmor(ex.outcome.armor, ex.damage.ap)})` : ''}: ${ex.outcome.through > 0 ? `${ex.outcome.through} get${ex.outcome.through === 1 ? 's' : ''} through.` : ((ex.damage.ap ?? 0) > 0 ? 'it stops the damage (an armor-piercing round does not wear it down).' : 'it stops the damage but is worn down.')}` : 'No armor there.'}`}
         </p>
       )}
 

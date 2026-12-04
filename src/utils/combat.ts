@@ -380,7 +380,9 @@ export function applyHit(c: Character, ex: CombatExchange): { character: Charact
     const raw = getArmorForLocation(next, loc) > 0 ? Math.max(0, ex.outcome.net + Math.min(ex.damage.ap ?? 0, getArmorForLocation(next, loc))) : ex.outcome.net;
     const res = resolveHitVsArmor(next, raw, loc, false);
     // armor that stops a hit is still worn down by it
-    const wear = res.armorDegradeTarget ?? (ex.outcome.net > 0 && res.armorValue > 0 ? findArmorDegradeTarget(next, ARMOR_SLOTS_FOR_LOCATION[loc], false) : null);
+    // armor-piercing rounds (positive AP) go through armor without destroying it: they never wear it down
+    const piercing = (ex.damage.ap ?? 0) > 0;
+    const wear = piercing ? null : res.armorDegradeTarget ?? (ex.outcome.net > 0 && res.armorValue > 0 ? findArmorDegradeTarget(next, ARMOR_SLOTS_FOR_LOCATION[loc], false) : null);
     if (wear) next = { ...next, armor: applyArmorDegrade(next, wear) };
     if (res.injuryLevel !== 'none') {
       const inj = (next.injuries ?? {}) as Record<string, unknown>;
