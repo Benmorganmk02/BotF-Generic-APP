@@ -10,16 +10,16 @@ import { effAttr, effSkill, getProfDice, getBowAttackDice, getCrossbowAttackDice
 import { getWeaponModifier, getTotalMultiplierForHandedness, getMultiplierDisplay, getDamageDie, parseDieSides, HEAD_CATEGORIES } from './weaponData';
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice } from './swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from './rangedData';
-import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitTier, getTierDamage, hitTierLabel, gunSharesRoll, gunIsBurst, gunUsesFamiliarity } from './gunData';
+import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitTier, getTierDamage, hitTierLabel, gunIsFullAuto, gunIsBurst, gunUsesFamiliarity } from './gunData';
 import type { HitTierKey } from './gunData';
 import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
 import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
-import { gunVolley } from './gunFamiliarity';
+import { gunVolley, gunFamiliarity, gunProfLevel } from './gunFamiliarity';
 export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, rollsPerTarget, targetsNote } from './multiTarget';
-export { FAMILIARITY_MAX, semiTargetPenalty, semiTargetRolls, semiTargetNote, shotTimeUsed, shotStaminaCost, gunFamiliarity, gunProfLevel, gunVolley } from './gunFamiliarity';
+export { FAMILIARITY_MAX, semiTargetPenalty, targetPenalty, targetRolls, targetNote, fullAutoAttacks, fullAutoNote, fullAutoFreeBullets, shotTimeUsed, shotStaminaCost, gunFamiliarity, gunProfLevel, gunVolley } from './gunFamiliarity';
 export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst } from './burstFire';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
@@ -139,6 +139,8 @@ export interface AttackOption {
   /** An automatic firearm on semi-auto or burst: the Familiarity rules (utils/gunFamiliarity) set how many shots it has
    * this round and the dice it loses at each extra target. */
   volley?: NonNullable<ReturnType<typeof gunVolley>>;
+  /** A firearm on full-auto: choose the bullets; every 2 are an attack (fullAutoAttacks in utils/gunFamiliarity). */
+  fullAuto?: { familiarity: number; profLevel: number };
 }
 
 /** A melee weapon's attack dice: the same sum as its row on the NPC card and the sheet. */
@@ -191,7 +193,8 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
   for (const g of c.firearms ?? []) {
     const ammo = getLoadedAmmo(g), round = getLoadedRound(g);
     out.push({
-      key: `gun:${g.id}`, kind: 'ranged', name: g.name, automatic: gunSharesRoll(g), burst: gunIsBurst(g) || undefined,
+      key: `gun:${g.id}`, kind: 'ranged', name: g.name, burst: gunIsBurst(g) || undefined,
+      fullAuto: gunIsFullAuto(g) ? { familiarity: gunFamiliarity(c, g), profLevel: gunProfLevel(c, g) } : undefined,
       volley: gunUsesFamiliarity(g) ? gunVolley(c, g) ?? undefined : undefined, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
       damage: ammo && round
         ? { kind: 'gun', sides: ammo.sides, count: ammo.count, mult: 1, roundMult: round.multiplier, baseInjury: ammo.baseInjury, ap: round.ap || undefined, label: `${ammo.count}D${ammo.sides} by hit tier${round.ap ? `, AP ${round.ap > 0 ? '+' : ''}${round.ap}` : ''}` }

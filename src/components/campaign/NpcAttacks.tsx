@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
 import FireModePicker from '../sheet/FireModePicker';
 import FamiliarityControl from '../sheet/FamiliarityControl';
-import { gunProfLevel, gunVolley } from '../../utils/gunFamiliarity';
+import { gunVolley, gunFamiliarity, gunProfLevel } from '../../utils/gunFamiliarity';
+import FullAutoRolls from '../sheet/FullAutoRolls';
 import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
@@ -18,7 +19,7 @@ import {
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice, getMultiOpponentDice } from '../../utils/swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from '../../utils/rangedData';
 import {
-  getGunAttackDice, getLoadedAmmo, getLoadedRound, getMagazineSize, getRoundsLeft, ammoDice, gunSharesRoll, gunIsBurst, gunUsesFamiliarity,
+  getGunAttackDice, getLoadedAmmo, getLoadedRound, getMagazineSize, getRoundsLeft, ammoDice, gunIsFullAuto, gunIsBurst, gunUsesFamiliarity,
 } from '../../utils/gunData';
 import RollButton from '../dice/RollButton';
 import DamageRollButton from '../dice/DamageRollButton';
@@ -138,11 +139,10 @@ function GunRow({ g }: { g: Firearm }) {
   const round = getLoadedRound(g);
   const size = getMagazineSize(g);
   const left = getRoundsLeft(g);
-  // full-auto shares one roll among its targets; burst reads one roll once per bullet; other guns roll once per target
-  const shares = gunSharesRoll(g);
+  // full-auto: every 2 bullets are an attack; burst reads one roll once per bullet; other guns roll once per target
+  const full = gunIsFullAuto(g);
   const burst = gunIsBurst(g);
-  const sharedPenalty = useMultiTargetPenalty();
-  const dice = Math.max(0, getGunAttackDice(c, g) - (shares ? sharedPenalty : 0) - useInjuryPenalty());
+  const dice = Math.max(0, getGunAttackDice(c, g) - useInjuryPenalty());
 
   // Every shot uses a round; a burst uses one per bullet (full-auto is not built yet)
   const seen = useRef(currentRoll?.id);
@@ -150,7 +150,7 @@ function GunRow({ g }: { g: Firearm }) {
     if (!currentRoll || currentRoll.id === seen.current) return;
     seen.current = currentRoll.id;
     if (currentRoll.label === `${g.name} Attack`) {
-      const used = currentRoll.bullets?.length || 1;
+      const used = currentRoll.roundsUsed ?? (currentRoll.bullets?.length || 1);
       setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(x => x.id === g.id ? { ...x, rounds: Math.max(0, getRoundsLeft(x) - used) } : x) }));
     }
   }, [currentRoll, g.id, g.name, setCharacter]);
@@ -169,8 +169,10 @@ function GunRow({ g }: { g: Firearm }) {
       ) : <span className="text-[11px] text-destructive font-semibold">empty</span>}
       <FireModePicker gun={g} compact />
       <FamiliarityControl gun={g} compact />
-      {!shares && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
-        volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: gunVolley(c, g)?.maxTargets } : undefined}
+      {full && <span className="basis-full empty:hidden order-last"><FullAutoRolls gunId={g.id} label={`${g.name} Attack`} baseDice={dice} familiarity={gunFamiliarity(c, g)} profLevel={gunProfLevel(c, g)} roundsLeft={left}
+        extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined }} /></span>}
+      {!full && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
+        volley={gunUsesFamiliarity(g) ? gunVolley(c, g) ?? undefined : undefined}
         extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined, ...(burst ? { burst: burstBullets(left) } : {}) }} /></span>}
       <span className="flex items-center gap-1" title="The target's Challenge to Hit: successes against it decide a graze, flesh wound, solid hit or vital hit">
         <span className="text-[10px] text-muted-foreground">vs</span>

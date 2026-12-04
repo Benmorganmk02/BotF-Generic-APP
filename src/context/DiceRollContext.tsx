@@ -15,6 +15,7 @@ export interface RollExtras {
   hitTierChallenge?: number;   // firearm attacks: the enemy's Challenge to Hit; the roll reports a hit tier
   hitTierRound?: { multiplier: number; baseInjury: number }; // firearm attacks: the loaded round, so the hit tier states real damage and injury
   burst?: number;              // burst fire: this many bullets, each read from the same dice (see utils/burstFire)
+  roundsUsed?: number;         // firearm attacks: rounds this roll uses (a full-auto attack is 2 bullets)
 }
 
 export interface RollEntry {
@@ -38,6 +39,8 @@ export interface RollEntry {
   hitTier?: HitTier;
   /** burst fire: one reading of the dice per bullet (the main successes are the 1st bullet's), each with its hit tier */
   bullets?: (BurstBullet & { hitTier?: HitTier })[];
+  /** firearm attacks: rounds this roll used, when not 1 (or one per burst bullet) */
+  roundsUsed?: number;
   /** 'attack' (default d6 threshold) | 'damage' (formula-based) | 'offense-defense' (one pool read two ways) */
   rollType?: 'attack' | 'damage' | 'sum' | 'offense-defense';
   /** Die sides for damage rolls (2, 4, 6, 8, 10, 12) and plain 'sum' rolls (4, 6, 8, 10, 12, 20, 100) */
@@ -96,7 +99,7 @@ export function DiceRollProvider({ children }: { children: ReactNode }) {
   ) => {
     const count = Math.max(1, diceCount);
     const dice = Array.from({ length: count }, () => Math.floor(Math.random() * 6) + 1);
-    const { guaranteedSuccesses = 0, advantageDiceCount = 0, note, inherentDisadvLvl = 0, aimDifficulty, hitTierChallenge, hitTierRound, burst } = extras;
+    const { guaranteedSuccesses = 0, advantageDiceCount = 0, note, inherentDisadvLvl = 0, aimDifficulty, hitTierChallenge, hitTierRound, burst, roundsUsed } = extras;
     const effectiveThreshold = computeEffectiveThreshold(advantage, inherentDisadvLvl);
     const rolledSuccesses = calcRolledSuccesses(dice, effectiveThreshold, advantageDiceCount);
     const totalSuccesses = rolledSuccesses + guaranteedSuccesses;
@@ -114,6 +117,7 @@ export function DiceRollProvider({ children }: { children: ReactNode }) {
       ...(note ? { note } : {}),
       ...(aimDifficulty !== undefined ? { aimDifficulty, effectiveHits } : {}),
       ...(hitTierChallenge !== undefined ? { hitTier: getHitTier(totalSuccesses, hitTierChallenge, hitTierRound) } : {}),
+      ...(roundsUsed !== undefined ? { roundsUsed } : {}),
       ...(burst ? { bullets: readBurst(dice, burst, advantage, inherentDisadvLvl, advantageDiceCount, guaranteedSuccesses)
         .map(b => (hitTierChallenge !== undefined ? { ...b, hitTier: getHitTier(b.successes, hitTierChallenge, hitTierRound) } : b)) } : {}),
     };

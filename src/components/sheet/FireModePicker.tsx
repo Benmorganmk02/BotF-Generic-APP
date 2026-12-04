@@ -7,7 +7,8 @@ import { burstBullets, burstNote } from '../../utils/burstFire';
 const MODE_HINT: Record<FireMode, string> = {
   semi: 'Each shot is its own attack and uses one round. Familiarity sets the shots per round; each extra target takes one shot\'s time and -2 dice at it (Proficiency lowers that).',
   burst: '',
-  full: 'Not built yet: one round per attack, and several targets share one roll (the old automatic rule).',
+  single: 'Single-action: cock the hammer for each shot. Retargeting is free while you cock it; each extra target takes -2 dice and 1 disadvantage (Proficiency lowers both).',
+  full: 'Choose how many bullets; every 2 bullets are an attack at one target. Later attacks lose dice (Proficiency lowers it); past the bullets Familiarity allows, every 2 add 1 disadvantage.',
 };
 
 /** The fire mode switch on an automatic gun (sheet weapon card, NPC card, battle map Attack tab). Saves the choice on

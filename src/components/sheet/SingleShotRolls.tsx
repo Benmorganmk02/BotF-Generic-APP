@@ -2,7 +2,8 @@ import RollButton from '../dice/RollButton';
 import type { RollExtras } from '../../context/DiceRollContext';
 import { useCombat } from '../../context/CombatContext';
 import { singleShotRolls } from '../../utils/multiTarget';
-import { semiTargetRolls } from '../../utils/gunFamiliarity';
+import { targetRolls } from '../../utils/gunFamiliarity';
+import type { FamiliarityKind } from '../../utils/gunData';
 
 /** Single-shot ranged weapons against several opponents: one roll per target, each later one with fewer dice and more
  * disadvantage (the shared rule in utils/multiTarget). Shown under the attack when the Opponents counter is above 1.
@@ -10,11 +11,11 @@ import { semiTargetRolls } from '../../utils/gunFamiliarity';
 export default function SingleShotRolls({ label, baseDice, extras, sameLabel = false, volley }: {
   label: string; baseDice: number; extras?: RollExtras; sameLabel?: boolean;
   /** An automatic gun on semi-auto or burst: the Familiarity rule's dice per target (utils/gunFamiliarity), no disadvantage. */
-  volley?: { profLevel: number; maxTargets?: number };
+  volley?: { kind: FamiliarityKind; profLevel: number; maxTargets?: number };
 }) {
   const { opponents, noMultiPenalty } = useCombat();
   if (opponents <= 1) return null;
-  const rolls = volley ? semiTargetRolls(baseDice, opponents, volley.profLevel, noMultiPenalty) : singleShotRolls(baseDice, opponents, 0, noMultiPenalty);
+  const rolls = volley ? targetRolls(volley.kind, baseDice, opponents, volley.profLevel, noMultiPenalty) : singleShotRolls(baseDice, opponents, 0, noMultiPenalty);
   return (
     <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px]" data-single-shot={opponents}>
       <span className="text-muted-foreground">{volley ? 'Each target (every shot at it rolls these dice):' : 'One roll per target:'}</span>

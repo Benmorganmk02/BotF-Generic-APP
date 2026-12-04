@@ -209,6 +209,8 @@ export interface Firearm {
   autoModes?: string[];
   /** When cycling is 'automatic': the fire mode it is set to now (one of autoModes). Missing = the first of them. */
   fireMode?: string;
+  /** A revolver (cylinder) that is double-action: it can fire single-action or semi-auto (fireMode 'single' or 'semi'). */
+  doubleAction?: boolean;
   /** Magazine size in rounds. Missing = the default for the reload method (see defaultMagazineSize in gunData.ts). */
   magazineSize?: number;
   /** Rounds currently loaded. Missing = a full magazine. Each attack uses one; Reload refills it. */

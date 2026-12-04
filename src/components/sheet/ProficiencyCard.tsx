@@ -14,8 +14,9 @@ import {
   getProfDice, calcCostToLevel, getAvailProfPts, getStatChangeCost,
   effAttr, effSkill, MAX_PROF_LEVEL,
 } from '../../utils/mechanics';
-import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, getRoundsLeft, gunSharesRoll, gunIsBurst, gunUsesFamiliarity } from '../../utils/gunData';
-import { gunProfLevel, gunVolley } from '../../utils/gunFamiliarity';
+import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, getRoundsLeft, gunIsFullAuto, gunIsBurst, gunUsesFamiliarity } from '../../utils/gunData';
+import { gunVolley, gunFamiliarity, gunProfLevel } from '../../utils/gunFamiliarity';
+import FullAutoRolls from './FullAutoRolls';
 import { burstBullets } from '../../utils/burstFire';
 import StatModifier from './StatModifier';
 import RollButton from '../dice/RollButton';
@@ -253,7 +254,7 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
         const ammo = getLoadedAmmo(g);
         const round = getLoadedRound(g);
         const penalty = resolveGunProf(c, g).penalty;
-        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - (gunSharesRoll(g) ? multiTargetPenalty(opponents, 0, noMultiPenalty) : 0) - injuryAttackPenalty(c));
+        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - 0 - injuryAttackPenalty(c));
         return (
           <div key={g.id} className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap text-xs">
             <span className="flex items-center gap-1.5 min-w-0">
@@ -265,8 +266,9 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
               <span className="text-muted-foreground">Atk: <span className="font-bold text-foreground">{dice}d6</span>{penalty > 0 ? ` (-${penalty})` : ''}</span><InjuryPenaltyNote />
               <RollButton label={`${g.name} Attack (${prof.name})`} diceCount={dice} size="sm" extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} />
             </span>
-            {!gunSharesRoll(g) && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice}
-              volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: gunVolley(c, g)?.maxTargets } : undefined} extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} /></span>}
+            {gunIsFullAuto(g) && <span className="basis-full empty:hidden"><FullAutoRolls gunId={g.id} label={`${g.name} Attack (${prof.name})`} baseDice={dice} familiarity={gunFamiliarity(c, g)} profLevel={gunProfLevel(c, g)} roundsLeft={getRoundsLeft(g)} /></span>}
+            {!gunIsFullAuto(g) && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice}
+              volley={gunUsesFamiliarity(g) ? gunVolley(c, g) ?? undefined : undefined} extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} /></span>}
           </div>
         );
       })}

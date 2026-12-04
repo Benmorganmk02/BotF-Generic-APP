@@ -188,36 +188,38 @@ export const AUTO_MODES: { id: string; label: string }[] = [
   { id: 'full', label: 'Full-auto' },
 ];
 
-export type FireMode = 'semi' | 'burst' | 'full';
+export type FireMode = 'semi' | 'burst' | 'full' | 'single';
 /** The fire modes an automatic gun has (at least Semi-auto). Empty for a gun that is not automatic. */
-export function gunFireModes(g: Pick<Firearm, 'cycling' | 'autoModes'>): FireMode[] {
+export function gunFireModes(g: Pick<Firearm, 'cycling' | 'autoModes' | 'doubleAction'>): FireMode[] {
+  // every revolver can fire single-action; a double-action one can also fire semi-auto
+  if (g.cycling === 'cylinder') return g.doubleAction ? ['single', 'semi'] : [];
   if (g.cycling !== AUTO_CYCLING) return [];
   const modes = AUTO_MODES.filter(m => g.autoModes?.includes(m.id)).map(m => m.id as FireMode);
   return modes.length ? modes : ['semi'];
 }
 /** The fire mode an automatic gun is set to now; null for a gun that is not automatic (it fires single shots). */
-export function gunFireMode(g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>): FireMode | null {
+export function gunFireMode(g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode' | 'doubleAction'>): FireMode | null {
   const modes = gunFireModes(g);
   if (!modes.length) return null;
   return modes.includes(g.fireMode as FireMode) ? (g.fireMode as FireMode) : modes[0];
 }
-export const fireModeLabel = (m: FireMode) => AUTO_MODES.find(x => x.id === m)?.label ?? m;
-/** Full-auto keeps the old automatic rule for now: several targets share one roll (the melee rule). */
-export const gunSharesRoll = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => gunFireMode(g) === 'full';
+export const fireModeLabel = (m: FireMode) => (m === 'single' ? 'Single-action' : AUTO_MODES.find(x => x.id === m)?.label ?? m);
+/** Full-auto: choose how many bullets; every 2 bullets are an attack (see fullAutoAttacks in utils/gunFamiliarity). */
+export const gunIsFullAuto = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode' | 'doubleAction'>) => gunFireMode(g) === 'full';
 /** Semi-auto and burst use the Familiarity rules (shots per round, extra-target dice; see utils/gunFamiliarity). */
 export type FamiliarityKind = 'semi' | 'full' | 'lever' | 'pump' | 'bolt' | 'single';
 /** The action type a gun fires with, which picks its Familiarity: an automatic gun by its fire mode (burst counts as
  * semi-auto), otherwise by how it cycles (a cylinder = single-action). Break action, single shot and muzzle loaders have
  * none yet. */
-export function gunFamiliarityKind(g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>): FamiliarityKind | null {
+export function gunFamiliarityKind(g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode' | 'doubleAction'>): FamiliarityKind | null {
   const m = gunFireMode(g);
-  if (m) return m === 'full' ? 'full' : 'semi';
+  if (m) return m === 'full' ? 'full' : m === 'single' ? 'single' : 'semi';
   return ({ lever: 'lever', pump: 'pump', bolt: 'bolt', cylinder: 'single' } as Record<string, FamiliarityKind>)[g.cycling] ?? null;
 }
 /** Guns whose shots per round and extra targets follow the Familiarity rules (full-auto is not built yet). */
-export const gunUsesFamiliarity = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => { const k = gunFamiliarityKind(g); return !!k && k !== 'full'; };
+export const gunUsesFamiliarity = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode' | 'doubleAction'>) => { const k = gunFamiliarityKind(g); return !!k && k !== 'full'; };
 /** Burst fire: one roll, one attack per bullet (see utils/burstFire). */
-export const gunIsBurst = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => gunFireMode(g) === 'burst';
+export const gunIsBurst = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode' | 'doubleAction'>) => gunFireMode(g) === 'burst';
 
 /** "Automatic (Semi-auto / Full-auto)" or the manual cycling label. */
 export function cyclingLabel(g: Pick<Firearm, 'cycling' | 'autoModes'>): string {

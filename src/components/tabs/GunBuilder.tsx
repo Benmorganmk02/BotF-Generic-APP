@@ -49,6 +49,7 @@ export default function GunBuilder({ onSave, onCancel, initialGun }: Props) {
   const automatic = cycling === AUTO_CYCLING;
   const toggleAutomatic = (on: boolean) => { if (on) { setManualCycling(cycling); setCycling(AUTO_CYCLING); } else setCycling(manualCycling); };
   const toggleMode = (id: string) => setAutoModes(m => m.includes(id) ? (m.length > 1 ? m.filter(x => x !== id) : m) : [...m, id]);
+  const [doubleAction, setDoubleAction] = useState(!!initialGun?.doubleAction);
   const [attachments, setAttachments] = useState<Record<string, string>>(initialGun?.attachments ?? {});
   // Magazine size: blank uses the default for the reload method
   const [magSize, setMagSize] = useState(initialGun?.magazineSize ? String(initialGun.magazineSize) : '');
@@ -69,7 +70,7 @@ export default function GunBuilder({ onSave, onCancel, initialGun }: Props) {
 
   const draft: Firearm = {
     id: initialGun?.id ?? genId(), name: name.trim(), receiver: receiverId, ammoId, roundId, loadedAmmoId, profOverride,
-    rifling, stock, barrelLevel, storage, cycling, autoModes: cycling === AUTO_CYCLING ? AUTO_MODES.filter(m => autoModes.includes(m.id)).map(m => m.id) : undefined, attachments, mentalStat: initialGun?.mentalStat, fireMode: initialGun?.fireMode,
+    rifling, stock, barrelLevel, storage, cycling, autoModes: cycling === AUTO_CYCLING ? AUTO_MODES.filter(m => autoModes.includes(m.id)).map(m => m.id) : undefined, attachments, mentalStat: initialGun?.mentalStat, fireMode: initialGun?.fireMode, doubleAction: cycling === 'cylinder' && doubleAction ? true : undefined,
     magazineSize: Number.parseInt(magSize, 10) > 0 ? Number.parseInt(magSize, 10) : undefined, rounds: initialGun?.rounds,
   };
   const fit = resolveGunProf(c, draft);
@@ -202,6 +203,13 @@ export default function GunBuilder({ onSave, onCancel, initialGun }: Props) {
               )}
               <span className="text-[11px] text-muted-foreground">{automatic ? 'Pick one, two or all three fire modes.' : 'Turn on to cycle automatically instead.'}</span>
             </div>
+            {cycling === 'cylinder' && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <Switch checked={doubleAction} onCheckedChange={setDoubleAction} aria-label="Double-action revolver" />
+                <span className="text-xs text-foreground">Double-action</span>
+                <span className="text-[11px] text-muted-foreground">Every revolver fires single-action; a double-action one can also fire semi-auto.</span>
+              </div>
+            )}
             <p className="text-[11px] text-muted-foreground">
               {[STORAGE_OPTIONS.find(o => o.id === storage)?.note, CYCLING_OPTIONS.find(o => o.id === cycling)?.note].filter(Boolean).join(' ')}
             </p>

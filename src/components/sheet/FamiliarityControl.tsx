@@ -1,7 +1,7 @@
 import { useChar } from '../../context/CharacterContext';
 import type { Firearm } from '../../types/character';
 import { gunFamiliarityKind, gunUsesFamiliarity, gunIsBurst } from '../../utils/gunData';
-import { FAMILIARITY_MAX, gunVolley } from '../../utils/gunFamiliarity';
+import { FAMILIARITY_MAX, gunVolley, fullAutoFreeBullets } from '../../utils/gunFamiliarity';
 import { Button } from '@/components/ui/button';
 import { Minus, Plus } from 'lucide-react';
 
@@ -18,8 +18,8 @@ export default function FamiliarityControl({ gun, compact = false }: { gun: Fire
   const one = what === 'bursts' ? 'burst' : 'shot';
   const stamina = v.shots > v.freeShots ? ` (${v.shots - v.freeShots === 1 ? `the ${v.shots === 2 ? '2nd' : '3rd'}` : `the last ${v.shots - v.freeShots}`} costs 1 stamina)` : '';
   const info = gunUsesFamiliarity(gun)
-    ? `${v.shots} ${what} per round${stamina}, up to ${v.maxTargets} target${v.maxTargets === 1 ? '' : 's'} (turning to another target takes one ${one}'s time)`
-    : 'Full-auto rules are not built yet.';
+    ? `${v.shots} ${what} per round${stamina}, up to ${v.maxTargets} target${v.maxTargets === 1 ? '' : 's'} (${v.switchShots ? `turning to another target takes one ${one}'s time` : 'retargeting is free while rechambering'})`
+    : `Full-auto: the first ${fullAutoFreeBullets(lvl)} bullets come with no disadvantage; every 2 after that add 1 level.`;
   return (
     <div className="space-y-0.5" data-familiarity={lvl}>
       <div className="flex items-center gap-1 flex-wrap" title={`${v.label} Familiarity: how fast you can shoot guns with this action. The GM sets it.`}>
