@@ -207,6 +207,8 @@ export interface Firearm {
   cycling: string;
   /** When cycling is 'automatic': the fire modes the gun can switch between (see AUTO_MODES), at least one. */
   autoModes?: string[];
+  /** When cycling is 'automatic': the fire mode it is set to now (one of autoModes). Missing = the first of them. */
+  fireMode?: string;
   /** Magazine size in rounds. Missing = the default for the reload method (see defaultMagazineSize in gunData.ts). */
   magazineSize?: number;
   /** Rounds currently loaded. Missing = a full magazine. Each attack uses one; Reload refills it. */

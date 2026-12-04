@@ -188,6 +188,25 @@ export const AUTO_MODES: { id: string; label: string }[] = [
   { id: 'full', label: 'Full-auto' },
 ];
 
+export type FireMode = 'semi' | 'burst' | 'full';
+/** The fire modes an automatic gun has (at least Semi-auto). Empty for a gun that is not automatic. */
+export function gunFireModes(g: Pick<Firearm, 'cycling' | 'autoModes'>): FireMode[] {
+  if (g.cycling !== AUTO_CYCLING) return [];
+  const modes = AUTO_MODES.filter(m => g.autoModes?.includes(m.id)).map(m => m.id as FireMode);
+  return modes.length ? modes : ['semi'];
+}
+/** The fire mode an automatic gun is set to now; null for a gun that is not automatic (it fires single shots). */
+export function gunFireMode(g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>): FireMode | null {
+  const modes = gunFireModes(g);
+  if (!modes.length) return null;
+  return modes.includes(g.fireMode as FireMode) ? (g.fireMode as FireMode) : modes[0];
+}
+export const fireModeLabel = (m: FireMode) => AUTO_MODES.find(x => x.id === m)?.label ?? m;
+/** Full-auto keeps the old automatic rule for now: several targets share one roll (the melee rule). */
+export const gunSharesRoll = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => gunFireMode(g) === 'full';
+/** Burst fire: one roll, one attack per bullet (see utils/burstFire). */
+export const gunIsBurst = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => gunFireMode(g) === 'burst';
+
 /** "Automatic (Semi-auto / Full-auto)" or the manual cycling label. */
 export function cyclingLabel(g: Pick<Firearm, 'cycling' | 'autoModes'>): string {
   if (g.cycling === AUTO_CYCLING) {

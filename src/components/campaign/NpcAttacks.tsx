@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
+import FireModePicker from '../sheet/FireModePicker';
+import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
@@ -14,7 +16,7 @@ import {
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice, getMultiOpponentDice } from '../../utils/swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from '../../utils/rangedData';
 import {
-  getGunAttackDice, getLoadedAmmo, getLoadedRound, getMagazineSize, getRoundsLeft, ammoDice, AUTO_CYCLING,
+  getGunAttackDice, getLoadedAmmo, getLoadedRound, getMagazineSize, getRoundsLeft, ammoDice, gunSharesRoll, gunIsBurst,
 } from '../../utils/gunData';
 import RollButton from '../dice/RollButton';
 import DamageRollButton from '../dice/DamageRollButton';
@@ -134,18 +136,20 @@ function GunRow({ g }: { g: Firearm }) {
   const round = getLoadedRound(g);
   const size = getMagazineSize(g);
   const left = getRoundsLeft(g);
-  // an automatic gun shares one roll among its targets; a single-shot gun rolls once per target
-  const automatic = g.cycling === AUTO_CYCLING;
+  // full-auto shares one roll among its targets; burst reads one roll once per bullet; other guns roll once per target
+  const shares = gunSharesRoll(g);
+  const burst = gunIsBurst(g);
   const sharedPenalty = useMultiTargetPenalty();
-  const dice = Math.max(0, getGunAttackDice(c, g) - (automatic ? sharedPenalty : 0) - useInjuryPenalty());
+  const dice = Math.max(0, getGunAttackDice(c, g) - (shares ? sharedPenalty : 0) - useInjuryPenalty());
 
-  // Every shot uses a round (burst and full-auto are not built yet)
+  // Every shot uses a round; a burst uses one per bullet (full-auto is not built yet)
   const seen = useRef(currentRoll?.id);
   useEffect(() => {
     if (!currentRoll || currentRoll.id === seen.current) return;
     seen.current = currentRoll.id;
     if (currentRoll.label === `${g.name} Attack`) {
-      setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(x => x.id === g.id ? { ...x, rounds: Math.max(0, getRoundsLeft(x) - 1) } : x) }));
+      const used = currentRoll.bullets?.length || 1;
+      setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(x => x.id === g.id ? { ...x, rounds: Math.max(0, getRoundsLeft(x) - used) } : x) }));
     }
   }, [currentRoll, g.id, g.name, setCharacter]);
 
@@ -158,10 +162,11 @@ function GunRow({ g }: { g: Firearm }) {
         <span className="flex items-center gap-0.5">
           <Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />
           <RollButton label={`${g.name} Attack`} diceCount={dice} size="sm"
-            extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined }} />
+            extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined, ...(burst ? { burst: burstBullets(left) } : {}) }} />
         </span>
       ) : <span className="text-[11px] text-destructive font-semibold">empty</span>}
-      {!automatic && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
+      <FireModePicker gun={g} compact />
+      {!shares && !burst && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
         extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined }} /></span>}
       <span className="flex items-center gap-1" title="The target's Challenge to Hit: successes against it decide a graze, flesh wound, solid hit or vital hit">
         <span className="text-[10px] text-muted-foreground">vs</span>

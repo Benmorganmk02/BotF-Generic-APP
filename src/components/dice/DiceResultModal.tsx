@@ -273,7 +273,7 @@ export default function DiceResultModal() {
             <div className="flex items-center justify-between pt-3 border-t border-border">
               <div>
                 <span className="text-3xl font-bold text-foreground">{currentRoll.successes}</span>
-                <span className="text-sm text-muted-foreground ml-2">successes</span>
+                <span className="text-sm text-muted-foreground ml-2">successes{currentRoll.bullets?.length ? ' (bullet 1)' : ''}</span>
                 {hasExtras ? (
                   <div className="text-xs text-muted-foreground">
                     {currentRoll.rolledSuccesses} rolled
@@ -289,8 +289,28 @@ export default function DiceResultModal() {
               </div>
             </div>
 
+            {/* Burst fire: the same dice read once per bullet */}
+            {currentRoll.bullets && currentRoll.bullets.length > 0 && (
+              <div className="rounded border border-border bg-muted/40 divide-y divide-border/60" data-burst-bullets={currentRoll.bullets.length}>
+                <p className="px-3 py-1.5 text-[11px] text-muted-foreground">Burst: one roll, one attack per bullet. Each later bullet takes one more level of disadvantage.</p>
+                {currentRoll.bullets.map(b => (
+                  <div key={b.bullet} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                    <span className="text-xs text-muted-foreground">
+                      Bullet {b.bullet} <span className="font-mono">({b.threshold >= 6 ? '6 only' : `${b.threshold}+`})</span>
+                      {b.disLvl > 0 && <span className="text-amber-500 font-semibold"> · {b.disLvl === 1 ? 'disadvantage' : 'double disadvantage'}</span>}
+                    </span>
+                    <span className="text-right">
+                      <span className="text-lg font-bold text-foreground">{b.successes}</span>
+                      <span className="text-[11px] text-muted-foreground ml-1">succ</span>
+                      {b.hitTier && <span className={`ml-2 text-sm font-semibold ${b.hitTier.key === 'miss' ? 'text-muted-foreground' : 'text-primary'}`}>{b.hitTier.label}</span>}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Firearm hit tier */}
-            {currentRoll.hitTier && (
+            {currentRoll.hitTier && !currentRoll.bullets?.length && (
               <div className="flex items-center justify-between bg-muted/40 border border-border rounded px-3 py-2">
                 <span className="text-xs text-muted-foreground">
                   {currentRoll.successes} successes vs Challenge to Hit {currentRoll.hitTier.challenge}
@@ -303,7 +323,7 @@ export default function DiceResultModal() {
                 </div>
               </div>
             )}
-            {currentRoll.hitTier && currentRoll.hitTier.key !== 'miss' && (
+            {currentRoll.hitTier && !currentRoll.bullets?.length && currentRoll.hitTier.key !== 'miss' && (
               <p className="text-[11px] text-muted-foreground">{currentRoll.hitTier.note}</p>
             )}
 

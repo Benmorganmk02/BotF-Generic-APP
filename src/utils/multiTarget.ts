@@ -2,6 +2,7 @@
  * weapon cards, the campaign NPC and active cards, the battle map's Attack tab and declarations). */
 import type { Character, Weapon } from '../types/character';
 import { getWeaponProficiency } from './swordData';
+import { burstNote } from './burstFire';
 
 /** The multi-target rule: one attack roll against several opponents. The first added target costs 2 attack dice and
  * each one after that costs 1 more. A weapon or ability can make added targets free: the free ones are the first added
@@ -38,12 +39,16 @@ export function singleShotNote(targets: number, freeTargets = 0, ignore = false)
   return `${targets} targets, one roll each: ${parts.join('; ')}${ignore ? ' (penalty removed)' : ''}`;
 }
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
-/** Which rule an attack uses on several targets: one shared roll (melee, automatic firearms) or one roll per target
- * (single-shot ranged weapons). */
-export const isSingleShot = (o: { kind: string; automatic?: boolean }) => o.kind === 'ranged' && !o.automatic;
+/** Which rule an attack uses on several targets: one shared roll (melee, firearms on full-auto), one roll per target
+ * (single-shot ranged weapons, firearms on semi-auto) or a burst (one roll read once per bullet, see utils/burstFire). */
+type RuleOf = { kind: string; automatic?: boolean; burst?: boolean };
+export const isSingleShot = (o: RuleOf) => o.kind === 'ranged' && !o.automatic && !o.burst;
+/** Attacks whose targets are only the ones picked (melee attackers on it don't count): single shots and bursts. */
+export const rollsPerTarget = (o: RuleOf) => isSingleShot(o) || (o.kind === 'ranged' && !!o.burst);
 /** The note for any attack on several targets, by its rule. */
-export const targetsNote = (o: { kind: string; automatic?: boolean; freeTargets?: number } | null | undefined, targets: number, ignore = false) =>
-  o && isSingleShot(o) ? singleShotNote(targets, o.freeTargets ?? 0, ignore) : multiTargetNote(targets, o?.freeTargets ?? 0, ignore);
+export const targetsNote = (o: (RuleOf & { freeTargets?: number }) | null | undefined, targets: number, ignore = false) =>
+  o?.burst ? `${targets} targets: ${burstNote()}. Each bullet goes to one target; no extra penalty for splitting.`
+    : o && isSingleShot(o) ? singleShotNote(targets, o.freeTargets ?? 0, ignore) : multiTargetNote(targets, o?.freeTargets ?? 0, ignore);
 
 /** In words, for the attack card: "-2 dice for 2 targets". */
 export function multiTargetNote(targets: number, freeTargets = 0, ignore = false): string {

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
+import FireModePicker from '../sheet/FireModePicker';
+import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
@@ -8,7 +10,7 @@ import { getProfDice, effAttr } from '../../utils/mechanics';
 import {
   getAmmo, ammoDice, getGunProfDef, resolveGunProf, getGunWeaponBonus, getGunBonusParts, getGunReceiver, describeGun,
   getTierDamage, hitTierLabel, DAMAGE_TIERS, getMagazineSize, getRoundsLeft, ammoKey, getAmmoCount, getLoadedAmmo, getLoadedRound, getLoadOptions, fmtMult, fmtAp,
-  AUTO_CYCLING, type HitTierKey, type Ammo, type AmmoRound,
+  gunSharesRoll, gunIsBurst, type HitTierKey, type Ammo, type AmmoRound,
 } from '../../utils/gunData';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -80,11 +82,13 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
   const { currentRoll } = useDiceRoll();
   // Stabilizing takes a reaction and removes every barrel-length and ammo-size penalty, on the first shot only.
   const [stabilized, setStabilized] = usePersistedState(`botv_stab:${gun.id}`, false);
-  const { turnKey, reactionsLeft, spendReaction, refundReaction } = useCombat();
-  // an automatic gun shares one roll among its targets (the melee rule); a single-shot gun rolls once per target
-  const automatic = gun.cycling === AUTO_CYCLING;
+  const { turnKey, reactionsLeft, spendReaction, refundReaction, opponents } = useCombat();
+  // Full-auto shares one roll among its targets (the melee rule); burst reads one roll once per bullet; semi-auto and
+  // non-automatic guns roll once per target
+  const shares = gunSharesRoll(gun);
+  const burst = gunIsBurst(gun);
   const sharedPenalty = useMultiTargetPenalty();
-  const multiPenalty = automatic ? sharedPenalty : 0;
+  const multiPenalty = shares ? sharedPenalty : 0;
   const injuryPenalty = useInjuryPenalty();
   // Stabilizing spends a reaction from the turn's pool; taking it back refunds it.
   const toggleStabilize = () => {
@@ -101,8 +105,9 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
     seenRoll.current = currentRoll.id;
     if (currentRoll.label === `${gun.name} Attack`) {
       setStabilized(false);
-      // Semi-auto: every attack uses one round (burst and full-auto rules are not built yet)
-      setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(g => g.id === gun.id ? { ...g, rounds: Math.max(0, getRoundsLeft(g) - 1) } : g) }));
+      // Every attack uses one round; a burst uses one per bullet (full-auto is not built yet)
+      const used = currentRoll.bullets?.length || 1;
+      setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(g => g.id === gun.id ? { ...g, rounds: Math.max(0, getRoundsLeft(g) - used) } : g) }));
     }
   }, [currentRoll, gun.name, gun.id, setCharacter]);
   const [challenge, setChallenge] = useState(1);
@@ -220,9 +225,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
             <Button size="icon" variant="outline" className="h-5 w-5 shrink-0" onClick={() => setMagSizeTo(magSize + 1)}><Plus className="h-2.5 w-2.5" /></Button>
           </div>
           <BoxTracker current={roundsLeft} max={magSize} onChange={setRounds} filledClass="bg-amber-500" />
-          {gun.cycling === 'automatic' && gun.autoModes?.some(m => m === 'burst' || m === 'full') && (
-            <p className="text-[11px] text-muted-foreground italic">Burst and full-auto are not built yet: every attack uses one round, like semi-auto.</p>
-          )}
+          <FireModePicker gun={gun} />
         </div>
         {(
           <>
@@ -232,9 +235,10 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
                 <span className="font-bold text-foreground">{attackDice}d6</span> <InjuryPenaltyNote />
               </div>
               {roundsLeft <= 0 ? <span className="text-[11px] text-destructive">Reload to fire</span> : <RollButton label={`${gun.name} Attack`} diceCount={attackDice} size="sm"
-                extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}
+                extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined, ...(burst ? { burst: burstBullets(roundsLeft) } : {}) }} />}
             </div>
-            {!automatic && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
+            {burst && opponents > 1 && roundsLeft > 0 && <p className="text-[11px] text-amber-400">Burst on {opponents} targets: send each bullet to any target (no extra penalty; the later bullets already have their disadvantage).</p>}
+            {!shares && !burst && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
               extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}
             <div className="text-[11px] text-muted-foreground font-mono">
               {prof ? `Prof(${profDice}d6${penalty ? `, -${penalty}: ${fit.reason}` : ''})` : `3 + ${mental.toUpperCase()}(${effAttr(c, mental)})`} + Weapon(+{bonus}d6: {bonusText})

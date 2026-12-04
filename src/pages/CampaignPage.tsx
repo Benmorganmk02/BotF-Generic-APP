@@ -1036,12 +1036,12 @@ export default function CampaignPage() {
       toast.info(`${charName(sent.targetId)} defends with this round's melee roll`, { description: `${theirs.successes} successes against ${sent.attack.successes} (one melee roll each).` });
       return;
     }
-    if (runsTarget(sent)) toast.warning(`${charName(sent.attackerId)} attacks ${charName(sent.targetId)}`, { description: 'Roll a defense under the map.', duration: 8000 });
+    if (runsTarget(sent) && !(sent.burst && sent.burst.bullet > 1)) toast.warning(`${charName(sent.attackerId)} attacks ${charName(sent.targetId)}`, { description: 'Roll a defense under the map.', duration: 8000 });
   };
   onRemoteCombat.current = (x: CombatExchange) => {
     const isNew = !exRef.current.some(e => e.id === x.id);
     const next = upsertExchange(x, false);
-    if (isNew && next.stage === 'defend' && runsTarget(next)) {
+    if (isNew && next.stage === 'defend' && runsTarget(next) && !(next.burst && next.burst.bullet > 1)) {
       toast.warning(`${charName(next.attackerId)} attacks ${charName(next.targetId)}!`, { description: `${next.attack.successes} successes with ${next.attack.name}. Roll a defense under the map.`, duration: 10000 });
     }
   };
@@ -1066,7 +1066,8 @@ export default function CampaignPage() {
     return k ? exRef.current.filter(e => e.mutual === k && !e.counter && e.targetId === id).map(e => e.attackerId) : [];
   };
   const settleDefense = (ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, melee: boolean) => {
-    let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location), shieldOf(ex.targetId));
+    const shieldBefore = shieldOf(ex.targetId);
+    let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location), shieldBefore);
     const d = battleRef.current?.turns?.decl?.[ex.targetId];
     const key = roundKey();
     // a defender that already made its melee attack on this attacker this round has used its roll: it just defends
@@ -1087,6 +1088,15 @@ export default function CampaignPage() {
       }
     }
     upsertExchange(done, true);
+    // a burst: the target's one defense roll counts against every bullet of it aimed at the target
+    // (a Shield spell's points are used up bullet by bullet, counted here so no point is spent twice)
+    if (ex.burst) {
+      let shieldLeft = Math.max(0, shieldBefore - (done.shield?.used ?? 0));
+      for (const other of exRef.current.filter(e => e.burst?.id === ex.burst!.id && e.id !== ex.id && e.targetId === ex.targetId && e.stage === 'defend')) {
+        const res = upsertExchange(resolveDefense(other, defense, armorAt(sheetOf(other.targetId), other.location), shieldLeft), true);
+        shieldLeft = Math.max(0, shieldLeft - (res.shield?.used ?? 0));
+      }
+    }
   };
   const defend = (ex: CombatExchange, o: DefenseOption, adv: Advantage) => {
     // one melee roll each: a melee defender that already rolled this round uses that roll
@@ -1133,7 +1143,7 @@ export default function CampaignPage() {
     if (!row || row.playerId !== m.senderId) return;
     updateBattle(nextStep(cur));
   };
-  const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0, kind: o.kind, automatic: o.automatic })) : []; };
+  const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0, kind: o.kind, automatic: o.automatic, burst: o.burst })) : []; };
   const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); saveLog(); };
 
   // The GM's drawing: the stroke so far, sent on as it grows

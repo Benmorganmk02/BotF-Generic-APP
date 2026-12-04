@@ -1,7 +1,10 @@
 import { createContext, useContext, useState, useCallback, ReactNode } from 'react';
 import { getHitTier, type HitTier } from '../utils/gunData';
 
-export type Advantage = 'normal' | 'advantage' | 'disadvantage';
+import { computeEffectiveThreshold, type Advantage } from '../utils/diceThreshold';
+import { readBurst, type BurstBullet } from '../utils/burstFire';
+export { computeEffectiveThreshold };
+export type { Advantage };
 
 export interface RollExtras {
   guaranteedSuccesses?: number;
@@ -11,6 +14,7 @@ export interface RollExtras {
   aimDifficulty?: number;      // for ranged aim rolls: successes - difficulty = effective hits
   hitTierChallenge?: number;   // firearm attacks: the enemy's Challenge to Hit; the roll reports a hit tier
   hitTierRound?: { multiplier: number; baseInjury: number }; // firearm attacks: the loaded round, so the hit tier states real damage and injury
+  burst?: number;              // burst fire: this many bullets, each read from the same dice (see utils/burstFire)
 }
 
 export interface RollEntry {
@@ -32,6 +36,8 @@ export interface RollEntry {
   effectiveHits?: number;
   /** firearm attacks: how far the successes beat the Challenge to Hit */
   hitTier?: HitTier;
+  /** burst fire: one reading of the dice per bullet (the main successes are the 1st bullet's), each with its hit tier */
+  bullets?: (BurstBullet & { hitTier?: HitTier })[];
   /** 'attack' (default d6 threshold) | 'damage' (formula-based) | 'offense-defense' (one pool read two ways) */
   rollType?: 'attack' | 'damage' | 'sum' | 'offense-defense';
   /** Die sides for damage rolls (2, 4, 6, 8, 10, 12) and plain 'sum' rolls (4, 6, 8, 10, 12, 20, 100) */
@@ -66,16 +72,6 @@ interface DiceRollCtxType {
 
 const DiceRollCtx = createContext<DiceRollCtxType | null>(null);
 
-/** Net disadvantage level → success threshold */
-export function computeEffectiveThreshold(advantage: Advantage, inherentDisadvLvl = 0): number {
-  const chosenLevel = advantage === 'advantage' ? -1 : advantage === 'disadvantage' ? 1 : 0;
-  const net = inherentDisadvLvl + chosenLevel;
-  if (net <= -1) return 3;
-  if (net === 0)  return 4;
-  if (net === 1)  return 5;
-  return 6;
-}
-
 /** @deprecated use entry.effectiveThreshold; kept for backwards compat */
 export function getDiceThreshold(adv: Advantage): number {
   return adv === 'advantage' ? 3 : adv === 'disadvantage' ? 5 : 4;
@@ -100,7 +96,7 @@ export function DiceRollProvider({ children }: { children: ReactNode }) {
   ) => {
     const count = Math.max(1, diceCount);
     const dice = Array.from({ length: count }, () => Math.floor(Math.random() * 6) + 1);
-    const { guaranteedSuccesses = 0, advantageDiceCount = 0, note, inherentDisadvLvl = 0, aimDifficulty, hitTierChallenge, hitTierRound } = extras;
+    const { guaranteedSuccesses = 0, advantageDiceCount = 0, note, inherentDisadvLvl = 0, aimDifficulty, hitTierChallenge, hitTierRound, burst } = extras;
     const effectiveThreshold = computeEffectiveThreshold(advantage, inherentDisadvLvl);
     const rolledSuccesses = calcRolledSuccesses(dice, effectiveThreshold, advantageDiceCount);
     const totalSuccesses = rolledSuccesses + guaranteedSuccesses;
@@ -118,6 +114,8 @@ export function DiceRollProvider({ children }: { children: ReactNode }) {
       ...(note ? { note } : {}),
       ...(aimDifficulty !== undefined ? { aimDifficulty, effectiveHits } : {}),
       ...(hitTierChallenge !== undefined ? { hitTier: getHitTier(totalSuccesses, hitTierChallenge, hitTierRound) } : {}),
+      ...(burst ? { bullets: readBurst(dice, burst, advantage, inherentDisadvLvl, advantageDiceCount, guaranteedSuccesses)
+        .map(b => (hitTierChallenge !== undefined ? { ...b, hitTier: getHitTier(b.successes, hitTierChallenge, hitTierRound) } : b)) } : {}),
     };
     setCurrentRoll(entry);
     setLog(prev => [entry, ...prev].slice(0, 50));

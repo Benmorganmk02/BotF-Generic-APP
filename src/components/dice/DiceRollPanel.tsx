@@ -56,11 +56,18 @@ function LogEntry({ entry }: { entry: RollEntry }) {
                 <span className="text-muted-foreground ml-0.5">def</span>
               </>
             ) : (
+              entry.bullets?.length ? (
+                <span title="Burst: successes for each bullet">
+                  <span className="font-bold text-foreground">{entry.bullets.map(b => b.successes).join(' / ')}</span>
+                  <span className="text-muted-foreground ml-0.5">succ</span>
+                </span>
+              ) : (
               <>
                 <span className="font-bold text-foreground">{entry.successes}</span>
                 <span className="text-muted-foreground ml-0.5">succ</span>
                 <span className="text-muted-foreground ml-2">Σ{entry.total}</span>
               </>
+              )
             )
           )}
         </div>

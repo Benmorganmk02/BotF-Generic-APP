@@ -10,14 +10,15 @@ import { effAttr, effSkill, getProfDice, getBowAttackDice, getCrossbowAttackDice
 import { getWeaponModifier, getTotalMultiplierForHandedness, getMultiplierDisplay, getDamageDie, parseDieSides, HEAD_CATEGORIES } from './weaponData';
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice } from './swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from './rangedData';
-import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitTier, getTierDamage, hitTierLabel, AUTO_CYCLING } from './gunData';
+import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitTier, getTierDamage, hitTierLabel, gunSharesRoll, gunIsBurst } from './gunData';
 import type { HitTierKey } from './gunData';
 import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
 import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
-export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, targetsNote } from './multiTarget';
+export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, rollsPerTarget, targetsNote } from './multiTarget';
+export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst, defaultBulletTargets } from './burstFire';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
  * spells land). Turn them on here. */
@@ -129,8 +130,10 @@ export interface AttackOption {
   blocked?: string;
   /** Extra targets this attack can add without the multi-target penalty (a Greatsword's "additional opponent for free"). */
   freeTargets?: number;
-  /** An automatic firearm: several targets share one roll (the melee rule). Other ranged weapons roll per target. */
+  /** A firearm on full-auto: several targets share one roll (the melee rule). Other ranged weapons roll per target. */
   automatic?: boolean;
+  /** A firearm on burst: one roll, one attack per bullet (utils/burstFire). */
+  burst?: boolean;
 }
 
 /** A melee weapon's attack dice: the same sum as its row on the NPC card and the sheet. */
@@ -183,7 +186,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
   for (const g of c.firearms ?? []) {
     const ammo = getLoadedAmmo(g), round = getLoadedRound(g);
     out.push({
-      key: `gun:${g.id}`, kind: 'ranged', name: g.name, automatic: g.cycling === AUTO_CYCLING, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
+      key: `gun:${g.id}`, kind: 'ranged', name: g.name, automatic: gunSharesRoll(g), burst: gunIsBurst(g) || undefined, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
       damage: ammo && round
         ? { kind: 'gun', sides: ammo.sides, count: ammo.count, mult: 1, roundMult: round.multiplier, baseInjury: ammo.baseInjury, ap: round.ap || undefined, label: `${ammo.count}D${ammo.sides} by hit tier${round.ap ? `, AP ${round.ap > 0 ? '+' : ''}${round.ap}` : ''}` }
         : { kind: 'gun', sides: 6, count: 1, mult: 1, roundMult: 1, label: '1D6 by hit tier' },
@@ -299,6 +302,9 @@ export interface CombatExchange {
   shield?: { had: number; used: number };
   /** The target went down to 0 health taking it (its screen says so; the GM's screen greys it out on the map). */
   down?: boolean;
+  /** One bullet of a burst: every bullet of the same burst shares `id`; the target's one defense roll counts against all
+   * of its bullets aimed at it. */
+  burst?: { id: string; bullet: number; of: number };
 }
 
 /** The defense is in (with the armor where the attack lands, read from the target's sheet): hit or miss.

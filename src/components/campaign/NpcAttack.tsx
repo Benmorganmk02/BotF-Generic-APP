@@ -5,7 +5,8 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, defaultBulletTargets } from '../../utils/combat';
+import FireModePicker from '../sheet/FireModePicker';
 import type { CombatExchange } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
 import type { InjuryLocation } from '../../types/character';
@@ -50,7 +51,12 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   const attackers = (link?.meleeAttackers(myId) ?? []).filter(id => !targetIds.includes(id));
   // single-shot ranged weapons roll once per target: melee attackers are not shots, so they do not count there
   const singleShot = !!chosen && isSingleShot(chosen);
-  const engaged = singleShot ? targetIds.length : targetIds.length + attackers.length;
+  // a burst: one roll, one attack per bullet; its bullets only go to the targets picked
+  const burst = chosen?.kind === 'ranged' && !!chosen.burst;
+  const perTarget = singleShot || burst;
+  const engaged = perTarget ? targetIds.length : targetIds.length + attackers.length;
+  // which picked target each bullet of a burst goes to (empty: the default spread, in the order they were picked)
+  const [bulletAim, setBulletAim] = useState<string[]>([]);
   useEffect(() => { if (targeting && engaged !== opponents) setOpponents(Math.max(1, engaged)); }, [engaged, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While an attack is chosen here, the map shows its reach around this character
@@ -90,14 +96,19 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   // a tap adds a target, or takes it off again: several targets are one attack roll against all of them
   const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : [...targetIds, id] });
   // everyone it counts as fighting: who it attacks now, plus everyone who declared a melee attack on it
-  const engagedNow = singleShot ? picked.length : new Set([...picked.map(t => t.token.id), ...link.meleeAttackers(myId)]).size;
+  const engagedNow = perTarget ? picked.length : new Set([...picked.map(t => t.token.id), ...link.meleeAttackers(myId)]).size;
   // melee and automatic firearms: one roll against everyone, less the multi-target penalty. Single-shot ranged: one
   // roll per target, each later target at fewer dice and more disadvantage (the first is rolled as normal).
   const shots = chosen && singleShot ? singleShotRolls(chosen.dice, picked.length, chosen.freeTargets ?? 0, noPenalty) : [];
-  const penalty = chosen && !singleShot ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
+  const penalty = chosen && !perTarget ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
   const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
   const gun = chosen?.gunId ? (c.firearms ?? []).find(g => g.id === chosen.gunId) : undefined;
-  const roundsNeeded = gun ? (singleShot ? Math.max(1, picked.length) : 1) : 0;
+  // a burst fires 3 bullets (fewer when the magazine is low); each bullet goes to one of the picked targets
+  const bullets = gun && burst ? burstBullets(getRoundsLeft(gun)) : 0;
+  const pickedIds = picked.map(t => t.token.id);
+  const spread = defaultBulletTargets(pickedIds, bullets);
+  const aim = spread.map((id, i) => (bulletAim[i] && pickedIds.includes(bulletAim[i]) ? bulletAim[i] : id));
+  const roundsNeeded = gun ? (burst ? Math.max(1, bullets) : singleShot ? Math.max(1, picked.length) : 1) : 0;
   const noAction = inCombat && actionsLeft <= 0;
   const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : dice <= 0 ? 'No dice to roll'
     : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn'
@@ -122,6 +133,18 @@ export default function NpcAttack({ onOpenMagic, locked }: {
         ...(diff !== null ? { difficulty: { base: diff, cover: 'none' as const } } : {}),
       };
     };
+    // a burst: one roll, read once per bullet (each later bullet one level of disadvantage more); each bullet is its own
+    // attack on the target it was sent to, and the target's one defense roll counts against all of them
+    if (burst) {
+      const r = rollBurst(dice, bullets, adv);
+      const id = newExchangeId();
+      r.bullets.forEach((b, i) => {
+        const t = picked.find(x => x.token.id === aim[i]) ?? target;
+        const name = `${chosen.name} (burst, bullet ${b.bullet} of ${bullets}${b.disLvl ? `, ${b.disLvl === 1 ? 'disadvantage' : 'double disadvantage'}` : ''})`;
+        link.attack({ ...make(t, name, dice, { dice: r.dice, successes: b.successes, threshold: b.threshold }), burst: { id, bullet: b.bullet, of: bullets } });
+      });
+      return;
+    }
     // single-shot ranged: each target gets its own roll (one shot each)
     if (singleShot) {
       picked.forEach((t, i) => {
@@ -188,15 +211,31 @@ export default function NpcAttack({ onOpenMagic, locked }: {
           )}
           {engagedNow > 1 && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <span className={penalty || (singleShot && !noPenalty) ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{targetsNote(chosen, engagedNow, noPenalty)}</span>
+              <span className={penalty || burst || (singleShot && !noPenalty) ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{targetsNote(chosen, engagedNow, noPenalty)}</span>
+{!burst && (
               <label className="flex items-center gap-1 cursor-pointer text-muted-foreground" title="Tick this when a weapon or ability removes the multi-target penalty">
                 <input type="checkbox" className="h-3 w-3 accent-primary" checked={noPenalty} onChange={e => setNoPenalty(e.target.checked)} />A weapon or ability removes the penalty
               </label>
+              )}
             </div>
           )}
         </div>
       )}
 
+      {gun && <FireModePicker gun={gun} />}
+      {burst && picked.length > 1 && (
+        <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px]" data-burst-aim>
+          <span className="text-muted-foreground">Send each bullet to:</span>
+          {aim.map((id, i) => (
+            <label key={i} className="flex items-center gap-1 text-foreground">Bullet {i + 1}{i ? <span className="text-amber-400">({i === 1 ? 'dis' : 'dis 2'})</span> : ''}
+              <select value={id} onChange={e => setBulletAim(Array.from({ length: bullets }, (_, k) => (k === i ? e.target.value : aim[k])))}
+                aria-label={`Bullet ${i + 1} target`} className="h-6 max-w-[9rem] rounded-md border border-input bg-background px-1 text-[11px]">
+                {pickedIds.map(pid => <option key={pid} value={pid}>{link.nameOf(pid)}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      )}
       {chosen?.kind === 'ranged' && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <label className="flex items-center gap-1.5 text-foreground">Difficulty to hit
@@ -228,7 +267,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
           ))}
         </div>
         <Button size="sm" className="h-8 gap-1" disabled={!!why} onClick={roll}>
-          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${singleShot && shots.length > 1 ? shots.map(x => `${x.dice}d6`).join(' / ') : `${dice}d6`})` : ''}
+          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${burst ? `${bullets}-round burst, ${dice}d6` : singleShot && shots.length > 1 ? shots.map(x => `${x.dice}d6`).join(' / ') : `${dice}d6`})` : ''}
         </Button>
         {why && <span className="text-[11px] text-muted-foreground">{why}</span>}
       </div>

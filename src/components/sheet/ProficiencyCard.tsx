@@ -14,7 +14,8 @@ import {
   getProfDice, calcCostToLevel, getAvailProfPts, getStatChangeCost,
   effAttr, effSkill, MAX_PROF_LEVEL,
 } from '../../utils/mechanics';
-import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, AUTO_CYCLING } from '../../utils/gunData';
+import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, getRoundsLeft, gunSharesRoll, gunIsBurst } from '../../utils/gunData';
+import { burstBullets } from '../../utils/burstFire';
 import StatModifier from './StatModifier';
 import RollButton from '../dice/RollButton';
 import { Button } from '@/components/ui/button';
@@ -251,7 +252,7 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
         const ammo = getLoadedAmmo(g);
         const round = getLoadedRound(g);
         const penalty = resolveGunProf(c, g).penalty;
-        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - (g.cycling === AUTO_CYCLING ? multiTargetPenalty(opponents, 0, noMultiPenalty) : 0) - injuryAttackPenalty(c));
+        const dice = Math.max(0, Math.max(0, profDice - penalty) + getGunWeaponBonus(g) - (gunSharesRoll(g) ? multiTargetPenalty(opponents, 0, noMultiPenalty) : 0) - injuryAttackPenalty(c));
         return (
           <div key={g.id} className="flex items-center justify-between gap-x-2 gap-y-1 flex-wrap text-xs">
             <span className="flex items-center gap-1.5 min-w-0">
@@ -261,9 +262,9 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
             </span>
             <span className="flex items-center gap-1 shrink-0">
               <span className="text-muted-foreground">Atk: <span className="font-bold text-foreground">{dice}d6</span>{penalty > 0 ? ` (-${penalty})` : ''}</span><InjuryPenaltyNote />
-              <RollButton label={`${g.name} Attack (${prof.name})`} diceCount={dice} size="sm" />
+              <RollButton label={`${g.name} Attack (${prof.name})`} diceCount={dice} size="sm" extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} />
             </span>
-            {g.cycling !== AUTO_CYCLING && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice} /></span>}
+            {!gunSharesRoll(g) && !gunIsBurst(g) && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice} /></span>}
           </div>
         );
       })}

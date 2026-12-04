@@ -69,7 +69,7 @@ export default function GunBuilder({ onSave, onCancel, initialGun }: Props) {
 
   const draft: Firearm = {
     id: initialGun?.id ?? genId(), name: name.trim(), receiver: receiverId, ammoId, roundId, loadedAmmoId, profOverride,
-    rifling, stock, barrelLevel, storage, cycling, autoModes: cycling === AUTO_CYCLING ? AUTO_MODES.filter(m => autoModes.includes(m.id)).map(m => m.id) : undefined, attachments, mentalStat: initialGun?.mentalStat,
+    rifling, stock, barrelLevel, storage, cycling, autoModes: cycling === AUTO_CYCLING ? AUTO_MODES.filter(m => autoModes.includes(m.id)).map(m => m.id) : undefined, attachments, mentalStat: initialGun?.mentalStat, fireMode: initialGun?.fireMode,
     magazineSize: Number.parseInt(magSize, 10) > 0 ? Number.parseInt(magSize, 10) : undefined, rounds: initialGun?.rounds,
   };
   const fit = resolveGunProf(c, draft);
