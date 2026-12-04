@@ -24,6 +24,9 @@ export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenal
 export const DODGE_ENABLED = false;
 export const RESIST_ENABLED = false;
 
+/** The armor a hit really meets, after its armor pierce (a firearm round's AP: + takes armor off, - adds to it). */
+export const effectiveArmor = (armor: number, ap = 0) => (armor > 0 ? Math.max(0, armor - ap) : 0);
+
 /** The armor protecting one spot on a sheet (0 when the sheet is not known). */
 export const armorAt = (c: Character | null, loc: InjuryLocation) => (c ? getArmorForLocation(c, loc) : 0);
 
@@ -104,6 +107,8 @@ export interface DamageSpec {
   sides: number; count: number; mult: number;
   roundMult?: number; baseInjury?: number;
   amount?: number;
+  /** Armor pierce of a firearm's round: positive takes that much off the armor it meets, negative (hollow points) adds. */
+  ap?: number;
   /** "D8 × 2.5", shown on the attack. */
   label: string;
 }
@@ -180,7 +185,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
     out.push({
       key: `gun:${g.id}`, kind: 'ranged', name: g.name, automatic: g.cycling === AUTO_CYCLING, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
       damage: ammo && round
-        ? { kind: 'gun', sides: ammo.sides, count: ammo.count, mult: 1, roundMult: round.multiplier, baseInjury: ammo.baseInjury, label: `${ammo.count}D${ammo.sides} by hit tier` }
+        ? { kind: 'gun', sides: ammo.sides, count: ammo.count, mult: 1, roundMult: round.multiplier, baseInjury: ammo.baseInjury, ap: round.ap || undefined, label: `${ammo.count}D${ammo.sides} by hit tier${round.ap ? `, AP ${round.ap > 0 ? '+' : ''}${round.ap}` : ''}` }
         : { kind: 'gun', sides: 6, count: 1, mult: 1, roundMult: 1, label: '1D6 by hit tier' },
       blocked: getRoundsLeft(g) <= 0 ? 'Empty: reload it on the Weapons tab' : !ammo ? 'No ammunition chosen' : undefined,
     });
@@ -318,18 +323,24 @@ export function resolveDefense(ex0: CombatExchange, defense: NonNullable<CombatE
     return { ...ex, defense, outcome: { hit: true, net: left, armor: 0, through: 0 }, dmg: { rolls: [], total: amount, formula: blocked > 0 ? `${left} of ${ex.attack.successes} spell points × ${Math.round(per)}` : `${amount} spell damage` }, stage: 'done' };
   }
   const challenge = ex.difficulty ? Math.max(ex.difficulty.base + COVER_INFO[ex.difficulty.cover].add, d) : d;
+  // armor pierce (a firearm's round) changes the armor the hit meets
+  const eff = effectiveArmor(armor, ex.damage.ap);
   if (ex.damage.kind === 'gun') {
-    const tier = getHitTier(a, challenge).key;
-    const hit = tier !== 'miss';
-    const net = Math.max(0, a - challenge);
-    return { ...ex, defense, outcome: { hit, net, armor, through: Math.max(0, net - armor), challenge, tier }, stage: hit ? 'damage' : 'miss' };
+    const margin = a - challenge;
+    if (a <= 0 || margin < 0) return { ...ex, defense, outcome: { hit: false, net: 0, armor, through: 0, challenge, tier: 'miss' }, stage: 'miss' };
+    // armor works like on any weapon: the successes it won by must get past it (matching it is stopped). What gets
+    // through sets the hit tier; stopped, it does no damage but still wears the armor down.
+    if (eff > 0 && margin <= eff) return { ...ex, defense, outcome: { hit: true, net: margin, armor, through: 0, challenge }, dmg: { rolls: [], total: 0, formula: `armor ${eff} stopped all ${margin}`, location: ex.location }, stage: 'done' };
+    const through = margin - eff;
+    const tier = getHitTier(challenge + through, challenge).key;
+    return { ...ex, defense, outcome: { hit: true, net: margin, armor, through, challenge, tier }, stage: 'damage' };
   }
   const net = Math.max(0, a - challenge);
-  const through = Math.max(0, net - armor);
+  const through = Math.max(0, net - eff);
   const outcome = { hit: net > 0, net, armor, through, ...(ex.difficulty ? { challenge } : {}) };
   if (!outcome.hit) return { ...ex, defense, outcome, stage: 'miss' };
   // stopped by armor: no damage, but the armor takes it
-  if (through === 0) return { ...ex, defense, outcome, dmg: { rolls: [], total: 0, formula: `armor ${armor} stopped all ${net}`, location: ex.location }, stage: 'done' };
+  if (through === 0) return { ...ex, defense, outcome, dmg: { rolls: [], total: 0, formula: `armor ${eff} stopped all ${net}`, location: ex.location }, stage: 'done' };
   return { ...ex, defense, outcome, stage: 'damage' };
 }
 
@@ -365,7 +376,9 @@ export function applyHit(c: Character, ex: CombatExchange): { character: Charact
   const parts = [ex.dmg.total > 0 ? `${ex.dmg.total} damage (health ${before} → ${hp})` : 'no damage'];
   const loc = ex.dmg.location;
   if (loc && ex.kind !== 'magic' && ex.outcome) {
-    const res = resolveHitVsArmor(next, ex.outcome.net, loc, false);
+    // armor pierce counts against the armor here too (the successes meet less armor, or more for hollow points)
+    const raw = getArmorForLocation(next, loc) > 0 ? Math.max(0, ex.outcome.net + Math.min(ex.damage.ap ?? 0, getArmorForLocation(next, loc))) : ex.outcome.net;
+    const res = resolveHitVsArmor(next, raw, loc, false);
     // armor that stops a hit is still worn down by it
     const wear = res.armorDegradeTarget ?? (ex.outcome.net > 0 && res.armorValue > 0 ? findArmorDegradeTarget(next, ARMOR_SLOTS_FOR_LOCATION[loc], false) : null);
     if (wear) next = { ...next, armor: applyArmorDegrade(next, wear) };
@@ -434,7 +447,7 @@ export function parseExchange(raw: unknown): CombatExchange | null {
     damage: {
       kind: dm.kind === 'gun' || dm.kind === 'fixed' ? dm.kind : 'perSuccess', sides: num(dm.sides, 2, 100, 6), count: num(dm.count, 1, 20, 1), mult: num(dm.mult, 0, 100, 1),
       roundMult: dm.roundMult === undefined ? undefined : num(dm.roundMult, 0, 100, 1), baseInjury: dm.baseInjury === undefined ? undefined : num(dm.baseInjury, 0, 10),
-      amount: dm.amount === undefined ? undefined : num(dm.amount, 0, 100000), label: str(dm.label, 60),
+      amount: dm.amount === undefined ? undefined : num(dm.amount, 0, 100000), ap: dm.ap === undefined ? undefined : num(dm.ap, -20, 20), label: str(dm.label, 60),
     },
     defense: def ? { ...def, by: by === 'typed' || by === 'none' ? by : 'roll' } : undefined,
     outcome: out ? { hit: !!out.hit, net: num(out.net, 0, 100), armor: num(out.armor, 0, 100), through: num(out.through, 0, 100), challenge: out.challenge === undefined ? undefined : num(out.challenge, 0, 100), tier: TIERS.includes(out.tier as HitTierKey) ? (out.tier as HitTierKey) : undefined } : undefined,

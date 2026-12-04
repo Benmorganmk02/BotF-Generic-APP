@@ -87,6 +87,9 @@ export interface ArmorPiece {
   name: string;
   value: number; // current points remaining, capped at ARMOR_LAYER_MAX[layer]
   hard: boolean;
+  /** Armor is a resource: what the piece had before hits wore it down this combat. It comes back when combat ends
+   * (or with Refill armor). Missing = not worn down. */
+  full?: number;
 }
 export function emptyArmorPiece(): ArmorPiece { return { name: '', value: 0, hard: false }; }
 

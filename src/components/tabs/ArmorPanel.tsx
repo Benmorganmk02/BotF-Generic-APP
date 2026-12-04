@@ -3,7 +3,7 @@ import {
   ARMOR_LAYERS, ARMOR_SLOTS, ARMOR_LAYER_LABELS, ARMOR_SLOT_LABELS, ArmorLayer, ArmorSlot,
   ARMOR_LAYER_MAX, INJURY_LOCATIONS, INJURY_LOCATION_LABELS,
 } from '../../types/character';
-import { getArmorForLocation, getArmorForSlot, getArmorPieceAt, ARMOR_SLOTS_FOR_LOCATION } from '../../utils/armorInjury';
+import { getArmorForLocation, getArmorForSlot, getArmorPieceAt, ARMOR_SLOTS_FOR_LOCATION, refillArmor, armorWornDown } from '../../utils/armorInjury';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Shield, ShieldHalf } from 'lucide-react';
@@ -15,8 +15,12 @@ export default function ArmorPanel() {
     const max = ARMOR_LAYER_MAX[layer];
     const value = Math.max(0, Math.min(max, Math.round(Number(raw) || 0)));
     const piece = getArmorPieceAt(c, layer, slot);
-    setCharacter(p => ({ ...p, armor: { ...p.armor, [layer]: { ...p.armor[layer], [slot]: { ...piece, value } } } }));
+    // typing a value at or above what it had before hits makes that the full value again
+    const full = piece.full !== undefined && value < piece.full ? piece.full : undefined;
+    const { full: _old, ...rest } = piece; void _old;
+    setCharacter(p => ({ ...p, armor: { ...p.armor, [layer]: { ...p.armor[layer], [slot]: { ...rest, value, ...(full !== undefined ? { full } : {}) } } } }));
   };
+  const worn = armorWornDown(c);
   const updateName = (layer: ArmorLayer, slot: ArmorSlot, name: string) => {
     const piece = getArmorPieceAt(c, layer, slot);
     setCharacter(p => ({ ...p, armor: { ...p.armor, [layer]: { ...p.armor[layer], [slot]: { ...piece, name } } } }));
@@ -28,6 +32,12 @@ export default function ArmorPanel() {
 
   return (
     <div className="p-4 space-y-5">
+      {worn > 0 && (
+        <div className="flex items-center gap-2 flex-wrap rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+          <span className="text-amber-400 font-semibold flex-1">Hits wore {worn} armor point{worn === 1 ? '' : 's'} off. It all comes back when combat ends.</span>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setCharacter(p => ({ ...p, armor: refillArmor(p) }))}>Refill armor now</Button>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">
           <thead>
@@ -62,7 +72,9 @@ export default function ArmorPanel() {
                             onChange={e => updateValue(layer, slot, e.target.value)}
                             onFocus={e => e.target.select()}
                             className="h-7 text-xs px-1.5 w-full text-center"
+                            title={piece.full !== undefined ? `Worn down from ${piece.full} (comes back when combat ends)` : undefined}
                           />
+                          {piece.full !== undefined && <span className="text-[10px] text-amber-400 whitespace-nowrap">/{piece.full}</span>}
                           <Button
                             type="button" size="icon" variant={piece.hard ? 'default' : 'outline'}
                             className="h-7 w-7 shrink-0"

@@ -1,5 +1,5 @@
 import {
-  Character, ArmorSlot, ArmorLayer, ArmorPiece, ARMOR_LAYERS, ARMOR_LAYER_MAX, ARMOR_DEGRADE_ORDER,
+  Character, ArmorSlot, ArmorLayer, ArmorPiece, ARMOR_LAYERS, ARMOR_SLOTS, ARMOR_LAYER_MAX, ARMOR_DEGRADE_ORDER,
   InjuryLocation, InjuryLevel, INJURY_LOCATIONS as INJURY_LOCATIONS_INTERNAL,
 } from '../types/character';
 
@@ -34,6 +34,7 @@ export function getArmorPieceAt(c: Character, layer: ArmorLayer, slot: ArmorSlot
       name: typeof p.name === 'string' ? p.name : '',
       value: Math.max(0, Math.min(Number(p.value) || 0, ARMOR_LAYER_MAX[layer])),
       hard: !!p.hard,
+      ...(typeof p.full === 'number' && p.full > Number(p.value) ? { full: Math.min(p.full, ARMOR_LAYER_MAX[layer]) } : {}),
     };
   }
   return { name: '', value: Math.max(0, Math.min(Number(raw) || 0, ARMOR_LAYER_MAX[layer])), hard: false };
@@ -79,10 +80,29 @@ export function applyArmorDegrade(c: Character, target: ArmorDegradeTarget, poin
     ...c.armor,
     [target.layer]: {
       ...c.armor[target.layer],
-      [target.slot]: { ...piece, value: Math.max(0, piece.value - points) },
+      [target.slot]: { ...piece, value: Math.max(0, piece.value - points), full: piece.full ?? piece.value },
     },
   };
 }
+
+/** Armor is a resource: every piece worn down by hits gets its points back (combat ended, or Refill armor). */
+export function refillArmor(c: Character): Character['armor'] {
+  const out = { ...c.armor } as Character['armor'];
+  for (const layer of ARMOR_LAYERS) {
+    const row = { ...(c.armor?.[layer] ?? {}) } as Character['armor'][typeof layer];
+    for (const slot of ARMOR_SLOTS) {
+      const p = getArmorPieceAt(c, layer, slot);
+      if (p.full !== undefined) row[slot] = { name: p.name, value: p.full, hard: p.hard };
+    }
+    out[layer] = row;
+  }
+  return out;
+}
+/** How many armor points hits have worn off (0 = all armor is full). */
+export const armorWornDown = (c: Character) => ARMOR_LAYERS.reduce((s, layer) => s + ARMOR_SLOTS.reduce((t, slot) => {
+  const p = getArmorPieceAt(c, layer, slot);
+  return t + (p.full !== undefined ? p.full - p.value : 0);
+}, 0), 0);
 
 // ── Injury ladder ────────────────────────────────────────────────────────────
 

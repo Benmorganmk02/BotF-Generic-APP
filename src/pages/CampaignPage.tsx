@@ -38,7 +38,7 @@ import CombatLog from '../components/campaign/CombatLog';
 import type { AttackLine } from '../components/campaign/BattleMap';
 import { BattleCombatProvider } from '../context/BattleCombatContext';
 import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
-import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, resolveDefense, rollExchangeDamage, rollPool, spellPoints, targetsInReach, tokenGap } from '../utils/combat';
+import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, parseExchange, resolveDefense, rollExchangeDamage, rollPool, spellPoints, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption, RollRecord } from '../utils/combat';
 import type { Advantage } from '../context/DiceRollContext';
 import type { Character } from '../types/character';
@@ -906,6 +906,34 @@ export default function CampaignPage() {
   };
   const shieldSpent = useRef(new Set<string>());
   const downSeen = useRef(new Set<string>());
+  // The combat log is kept on this device (per campaign, for a day), so opening a character and coming back, or a
+  // reload, does not lose it. What this screen already did with each attack comes back with it, so nothing is done twice.
+  const logKey = campaignId ? `botv_combat_log:${campaignId}` : null;
+  const saveLog = () => {
+    if (!logKey) return;
+    try { localStorage.setItem(logKey, JSON.stringify({ t: Date.now(), ex: exRef.current, hidden: [...hiddenEx.current].filter(id => exRef.current.some(e => e.id === id)), done: [...appliedHere.current], acted: [...actionUsed.current] })); } catch { /* not kept */ }
+  };
+  useEffect(() => {
+    if (!logKey) return;
+    try {
+      const raw = localStorage.getItem(logKey);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as { t?: number; ex?: unknown[]; hidden?: string[]; done?: string[]; acted?: string[] };
+      if (!saved.t || Date.now() - saved.t > 24 * 60 * 60 * 1000) return;
+      const list = (saved.ex ?? []).map(parseExchange).filter((e): e is CombatExchange => !!e);
+      const merged = [...list.filter(e => !exRef.current.some(x => x.id === e.id)), ...exRef.current].sort((a, b) => a.at - b.at).slice(-12);
+      for (const e of list) {
+        if (e.shield?.used) shieldSpent.current.add(e.id);
+        if (e.down) downSeen.current.add(e.id);
+        if (e.applied) appliedHere.current.add(e.id);
+      }
+      (saved.done ?? []).forEach(id => appliedHere.current.add(id));
+      (saved.acted ?? []).forEach(id => actionUsed.current.add(id));
+      (saved.hidden ?? []).forEach(id => hiddenEx.current.add(id));
+      exRef.current = merged;
+      setExchanges(merged);
+    } catch { /* nothing kept */ }
+  }, [logKey]); // eslint-disable-line react-hooks/exhaustive-deps
   gainShield.current = (sc: SpellCast) => {
     if (!sc.hitIds.length || sc.amount <= 0) return;
     // the GM's screen saves it; the caster's screen shows it at once (other screens wait for the GM's saved copy)
@@ -969,6 +997,7 @@ export default function CampaignPage() {
     const list = [...exRef.current.filter(e => e.id !== next.id), next].sort((a, b) => a.at - b.at).slice(-12);
     exRef.current = list;
     setExchanges(list);
+    saveLog();
     if (send) pingChannel.current?.sendCombat(next);
     return next;
   };
@@ -1066,7 +1095,7 @@ export default function CampaignPage() {
   const rollDamageFor = (ex: CombatExchange) => upsertExchange(rollExchangeDamage(ex), true);
   const applierName = (ex: CombatExchange) => { const t = tokenOf(ex.targetId); return !t || t.kind === 'npc' ? 'the GM' : t.owner === meId ? 'you' : 'their player'; };
   const shownExchanges = exchanges.filter(e => !hiddenEx.current.has(e.id));
-  const dismissExchange = (id: string) => { hiddenEx.current.add(id); setExchanges(l => [...l]); };
+  const dismissExchange = (id: string) => { hiddenEx.current.add(id); setExchanges(l => [...l]); saveLog(); };
   // Turn order declarations: the GM saves them into the battle; a player's go to the GM's screen over Realtime
   const sendDeclaration = (charId: string, d: Declaration) => {
     const cur = battleRef.current;
@@ -1100,7 +1129,7 @@ export default function CampaignPage() {
     updateBattle(nextStep(cur));
   };
   const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0, kind: o.kind, automatic: o.automatic })) : []; };
-  const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); };
+  const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); saveLog(); };
 
   // The GM's drawing: the stroke so far, sent on as it grows
   // The GM's magic effects (fire, ice...): placed or moved on the map, sent on as they change
@@ -1440,7 +1469,7 @@ export default function CampaignPage() {
               </div>
             )}
             {controllable.map(c => (
-              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
+              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} endSignal={battle && battle.combat === false && battle.startedAt ? battle.startedAt : undefined} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
                 onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
                 collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
             ))}

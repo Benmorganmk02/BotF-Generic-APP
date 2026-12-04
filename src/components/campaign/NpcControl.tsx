@@ -69,7 +69,7 @@ function Vital({ label, value, max, onChange, onAdjust, barClass }: {
 /** A GM/NPC character controlled from the campaign page: its health, stamina and mana, and its attacks and
  * damage (the real weapon cards), without opening its sheet. Changes save by themselves to the campaign copy
  * (and the main character, like any save of that sheet). */
-export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false, turnSignal, roundSignal }: {
+export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = false, onToggleCollapsed, accent = 'npc', onTurnStart, hidden = false, turnSignal, roundSignal, endSignal }: {
   npc: CampaignChar; onOpenSheet: () => void; onDuplicate?: () => void;
   /** Not the active character: nothing is shown, but it stays loaded, so it still saves and still takes hits on the map. */
   hidden?: boolean;
@@ -77,6 +77,8 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   turnSignal?: string;
   /** Changes each time a new round starts in the turn order: actions, reactions and walking come back. */
   roundSignal?: string;
+  /** Set once the map's combat ends (its start time): a card that was in that combat ends its own (armor refills). */
+  endSignal?: string;
   /** NPC cards (the GM's) are amber; a player's own active character is the primary colour. */
   accent?: 'npc' | 'player';
   /** Runs when this character starts combat or a new turn (its walking speed on the map comes back). */
@@ -219,7 +221,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
     <DiceRollProvider>
     <CombatProvider onTurnStart={onTurnStart}>
     <TrackerBridge to={tracker} />
-    <TurnStarter id={npc.id} signal={roundSignal} actSignal={turnSignal} onAct={() => {
+    <TurnStarter id={npc.id} signal={roundSignal} endSignal={endSignal} actSignal={turnSignal} onAct={() => {
       // its declaration opens the tab it needs: Attack for an attack, Magic for a spell
       const d = combat?.declared(npc.id);
       if (d?.kind === 'attack' && combat?.battle?.active) setTab('attack'); else if (d?.kind === 'spell') setTab('magic');
@@ -301,8 +303,8 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
 /** Starts the character's turn (or its combat) when a new round starts in the turn order: actions, reactions and
  * walking come back for everyone at once. When its Act step comes, `onAct` runs (opening the tab its declaration
  * needs). Each is handled once, even across reloads, so reopening the page does not take a second turn. */
-function TurnStarter({ id, signal, actSignal, onAct }: { id: string; signal?: string; actSignal?: string; onAct?: () => void }) {
-  const { inCombat, startCombat, newTurn } = useCombat();
+function TurnStarter({ id, signal, endSignal, actSignal, onAct }: { id: string; signal?: string; endSignal?: string; actSignal?: string; onAct?: () => void }) {
+  const { inCombat, startCombat, newTurn, endCombat } = useCombat();
   const [handled, setHandled] = usePersistedState(`botv_turn_signal:${id}`, '', 7 * 24 * 60 * 60 * 1000);
   const [acted, setActed] = usePersistedState(`botv_act_signal:${id}`, '', 7 * 24 * 60 * 60 * 1000);
   useEffect(() => {
@@ -310,6 +312,12 @@ function TurnStarter({ id, signal, actSignal, onAct }: { id: string; signal?: st
     setHandled(signal);
     if (inCombat) newTurn(); else startCombat();
   }, [signal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the map's combat ended: a card that was in it ends its own combat too (its armor refills)
+  useEffect(() => {
+    if (!endSignal || !handled.startsWith(`${endSignal}:`)) return;
+    setHandled(`ended:${endSignal}`);
+    if (inCombat) endCombat();
+  }, [endSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!actSignal || actSignal === acted) return;
     setActed(actSignal);
