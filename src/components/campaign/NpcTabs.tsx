@@ -35,7 +35,7 @@ const abilityEntries = (abilities: (string | AbilityEntry)[]): AbilityEntry[] =>
 const isMagic = (a: AbilityEntry) => MAGIC_SCHOOLS.some(s => s.id === a.treeId);
 
 // ── Magic: the magic roll and its pool, the spells known, and the spell builder to cast ─────────────
-export function NpcMagic() {
+export function NpcMagic({ preset }: { preset?: { bolt: string; n: number } } = {}) {
   const { character: c, setCharacter } = useChar();
   const { currentRoll } = useDiceRoll();
   const { turnKey } = useCombat();
@@ -44,7 +44,9 @@ export function NpcMagic() {
   useEffect(() => { if (currentRoll && currentRoll.label === MAGIC_ROLL_LABEL) setRiver(currentRoll.successes); }, [currentRoll, setRiver]);
   const firstTurnKey = useRef(turnKey);
   useEffect(() => { if (turnKey !== firstTurnKey.current) setRiver(0); }, [turnKey, setRiver]);
-  const [casting, setCasting] = useState(false);
+  const [casting, setCasting] = useState(!!preset);
+  // a spell picked from the Reactions list (a Shield) opens the builder with it chosen
+  useEffect(() => { if (preset) setCasting(true); }, [preset?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // On the campaign page, a character with a token on the open battle map aims its spells on that map
   const battle = useBattleSpell();
@@ -101,6 +103,8 @@ export function NpcMagic() {
       </button>
       {casting && (
         <SpellBuilder
+          key={preset ? `preset-${preset.n}` : 'builder'}
+          initialBoltId={preset?.bolt}
           takenIds={takenIds}
           currentMana={c.mana.current}
           onSpendMana={cost => setCharacter(p => ({ ...p, mana: { ...p.mana, current: Math.max(0, p.mana.current - cost) } }))}
@@ -112,6 +116,49 @@ export function NpcMagic() {
       {casting && battle && onMap && practice && (
         <button className="text-[11px] text-muted-foreground underline underline-offset-2" onClick={() => setPractice(false)}>Aim on the battle map instead of the practice map</button>
       )}
+    </div>
+  );
+}
+
+// ── Reactions: what this character can do on someone else's turn, shown on its card during combat ─────────
+/** Every reaction the character has right now, in one list that grows as reactions are added to the game: defense rolls
+ * waiting for it, a Shield spell, and abilities whose use costs a reaction. `threats`: who is coming at it now. */
+export function ReactionsPanel({ threats, pending, onShield }: { threats: string[]; pending: number; onShield: () => void }) {
+  const { character: c, setCharacter } = useChar();
+  const { inCombat, reactionsLeft, reactionsMax, spendReaction } = useCombat();
+  const spells = abilityEntries(c.abilities).filter(isMagic);
+  const hasShield = spells.some(a => a.treeAbilityId === 'shield');
+  const reactive = abilityEntries(c.abilities).filter(a => !isMagic(a)).flatMap(a => {
+    const tree = ABILITY_TREES.find(t => t.id === a.treeId)?.abilities.find(x => x.id === a.treeAbilityId);
+    return (tree?.uses ?? []).filter(u => u.reactions > 0).map(u => ({ name: a.name, u }));
+  });
+  if (!inCombat && !threats.length && !pending) return null;
+  if (!hasShield && !reactive.length && !threats.length && !pending) return null;
+  const use = (name: string, u: AbilityUse) => {
+    if (c.stamina.current < u.sta) { toast.error(`Not enough stamina for ${name} (needs ${u.sta} STA).`); return; }
+    if (u.reactions > reactionsLeft) { toast.error(`Not enough reactions for ${name} (needs ${u.reactions}, ${reactionsLeft} left).`); return; }
+    spendReaction(u.reactions);
+    setCharacter(p => ({ ...p, stamina: { ...p.stamina, current: p.stamina.current - u.sta } }));
+    toast.success(`${name}${u.label ? ` (${u.label})` : ''}`, { description: `${describeUse(u)} spent` });
+  };
+  const alert = threats.length > 0 || pending > 0;
+  return (
+    <div className={`rounded-md border px-3 py-2 space-y-1.5 ${alert ? 'border-amber-500/60 bg-amber-500/10' : 'border-border bg-muted/20'}`} data-reactions>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs font-semibold text-foreground">Reactions</span>
+        <span className="text-[11px] text-muted-foreground">{reactionsLeft} of {reactionsMax} left · usable on anyone's turn</span>
+      </div>
+      {threats.length > 0 && <p className="text-[11px] text-amber-400 font-semibold">Targeted by {threats.join(', ')}: react now if you want to.</p>}
+      {pending > 0 && <p className="text-[11px] text-amber-400">{pending} attack{pending === 1 ? '' : 's'} waiting for {c.name}'s defense roll: roll it in Combat history under the map (a defense roll costs no reaction).</p>}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {hasShield && <Button size="sm" variant="outline" className="h-6 text-[11px] px-2" disabled={inCombat && reactionsLeft <= 0} onClick={onShield} title="Opens the Magic tab with Shield picked: 1 mana a point, lasts until the round ends">Cast Shield · 1 reaction</Button>}
+        {reactive.map(({ name, u }, i) => (
+          <Button key={i} size="sm" variant="outline" className="h-6 text-[11px] px-2" disabled={u.reactions > reactionsLeft} onClick={() => use(name, u)}>
+            {name}{u.label ? `: ${u.label}` : ''} · {describeUse(u)}
+          </Button>
+        ))}
+        {!hasShield && !reactive.length && <span className="text-[11px] text-muted-foreground">No reaction abilities or spells yet.</span>}
+      </div>
     </div>
   );
 }

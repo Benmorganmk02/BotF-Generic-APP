@@ -150,17 +150,19 @@ export interface SpellMapLink {
   note: React.ReactNode;
 }
 
-export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, onRiverChange, mapLink }: {
+export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, onRiverChange, mapLink, initialBoltId }: {
   takenIds: Set<string>; currentMana: number; onSpendMana: (cost: number) => void;
   riverMana: number; onRiverChange: (n: number) => void;
   mapLink?: SpellMapLink;
+  /** A spell picked to start with (a Shield chosen from the Reactions list). */
+  initialBoltId?: string;
 }) {
   const school = MAGIC_SCHOOLS.find(s => s.id === 'elements_arcane')!;
   const bolts = school.abilities.filter(a => a.isBolt);
   const modifiers = school.abilities.filter(a => a.isModifier);
 
   const unlockedBolts = bolts.filter(b => takenIds.has(b.id));
-  const [selectedBoltId, setSelectedBoltId] = useState<string | null>(null);
+  const [selectedBoltId, setSelectedBoltId] = useState<string | null>(initialBoltId && takenIds.has(initialBoltId) ? initialBoltId : null);
   const [rawModifiers, setActiveModifiers] = useState<Record<string, number>>({});
   // Advanced molding: a second shape (Blast or Wave) that follows Chain, and how many chained hits it fires from
   const [followShape, setFollowShape] = useState<'blast' | 'cone' | null>(null);

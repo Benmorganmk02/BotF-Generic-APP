@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input';
 import { ChevronDown, ChevronRight, Copy, ExternalLink, HeartPulse, Minus, Plus, Swords } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { usePersistedState } from '../../utils/usePersistedState';
-import { NpcMagic, NpcAbilities, NpcArmor, NpcSkills } from './NpcTabs';
+import { NpcMagic, NpcAbilities, NpcArmor, NpcSkills, ReactionsPanel } from './NpcTabs';
 import { toast } from 'sonner';
 
 type CampaignChar = GetCampaignCharactersOutputType['characters'][0];
@@ -90,6 +90,8 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
   // Which tab (Weapons, Magic, Abilities, Armor) this NPC was last on, kept on this device
   const [tab, setTab] = usePersistedState(`botv_npc_tab:${npc.id}`, 'weapons', 365 * 24 * 60 * 60 * 1000);
+  // a Shield picked from the Reactions list opens the Magic tab's builder with it chosen
+  const [shieldPreset, setShieldPreset] = useState<{ bolt: string; n: number } | undefined>(undefined);
 
   const latest = useRef(char);
   latest.current = char;
@@ -268,6 +270,10 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
         <Vital label="Mana" value={Math.min(char.mana.current, manaMax)} max={manaMax} onChange={setMana} onAdjust={adjust('mana', manaMax)} barClass="bg-blue-500" />
       </div>
 
+      {/* Reactions: usable on anyone's turn (a Shield, reaction abilities), with a warning when it is being targeted */}
+      <ReactionsPanel threats={combat?.threatsTo(npc.id) ?? []} pending={combat?.pendingDefenses(npc.id) ?? 0}
+        onShield={() => { setTab('magic'); setShieldPreset(p => ({ bolt: 'shield', n: (p?.n ?? 0) + 1 })); }} />
+
       <Tabs value={tab === 'attack' && !combat?.battle?.active ? 'weapons' : tab} onValueChange={setTab}>
         <TabsList className="h-8 w-full">
           {combat?.battle?.active && <TabsTrigger value="attack" className="flex-1 text-xs py-1 px-1">Attack</TabsTrigger>}
@@ -286,7 +292,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
           <NpcAttacks />
         </TabsContent>
         {combat?.battle?.active && <TabsContent value="attack" className="mt-2"><NpcAttack onOpenMagic={() => setTab('magic')} /></TabsContent>}
-        <TabsContent value="magic" className="mt-2"><NpcMagic /></TabsContent>
+        <TabsContent value="magic" className="mt-2"><NpcMagic preset={shieldPreset} /></TabsContent>
         <TabsContent value="abilities" className="mt-2"><NpcAbilities /></TabsContent>
         <TabsContent value="armor" className="mt-2"><NpcArmor /></TabsContent>
         <TabsContent value="skills" className="mt-2"><NpcSkills /></TabsContent>

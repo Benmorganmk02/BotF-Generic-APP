@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'luc
 
 /** The turn order of the running combat. Each round: everyone declares, lowest initiative first, then everyone acts,
  * highest initiative first. The GM rolls initiative and moves it on; everyone sees whose step it is. */
-export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn, controls, shownId, onShow, card }: {
+export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn, controls, shownId, onShow, card, threats = [] }: {
   battle: BattleState; isGM: boolean;
   /** Token ids this screen runs (the GM's NPCs, or a player's own characters): highlighted as "you". */
   mine: ReadonlySet<string>;
@@ -35,6 +35,8 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   shownId?: string; onShow?: (id: string) => void;
   /** The shown character's controls (its card: health, attacks, magic, turn tracker). */
   card?: React.ReactNode;
+  /** Characters this screen runs that are being targeted on someone else's turn, and by whom: they can react. */
+  threats?: { id: string; name: string; by: string[] }[];
 }) {
   const t = battle.turns;
   const missing = missingInitiative(battle);
@@ -168,6 +170,12 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
         const declaring = !!(t?.phase === 'declare' && shown && current?.id === shown.id);
         return (
           <div className="space-y-2 pt-2 border-t border-border">
+            {threats.map(th => (
+              <div key={th.id} className="flex items-center gap-2 flex-wrap rounded-md border border-amber-500/60 bg-amber-500/10 px-2 py-1 text-[11px]">
+                <span className="text-amber-400 font-semibold flex-1">{th.by.join(', ')} {th.by.length === 1 ? 'is' : 'are'} targeting {th.name}: it can react.</span>
+                {shownId !== th.id && <Button size="sm" variant="outline" className="h-6 text-[11px] px-2" onClick={() => onShow?.(th.id)}>Show {th.name}'s reactions</Button>}
+              </div>
+            ))}
             <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Whose controls to show">
               <span className="text-[11px] text-muted-foreground">{isGM ? 'NPC controls:' : 'Your controls:'}</span>
               {controls.map(c => (

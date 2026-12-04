@@ -1251,6 +1251,10 @@ export default function CampaignPage() {
   }, [turnRound]); // eslint-disable-line react-hooks/exhaustive-deps
   // the one element every character card renders into, moved between the turn order and the panel
   const [cardHost] = useState(() => document.createElement('div'));
+  // a character this screen runs being targeted on someone else's turn: its controls open so it can react
+  const threatFocus = useRef<() => void>(() => {});
+  const threatKey = useRef('');
+  useEffect(() => { threatFocus.current(); });
   const turnFocus = useRef<(id: string) => void>(() => {});
   const turnStep = battle?.turns && battle.combat !== false ? `${battle.turns.round}:${battle.turns.phase}:${battle.turns.currentId ?? ''}` : '';
   useEffect(() => { if (turnStep && battle?.turns?.currentId) turnFocus.current(battle.turns.currentId); }, [turnStep]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1303,6 +1307,26 @@ export default function CampaignPage() {
   const mineIds = new Set(controllable.map(c => c.id));
   // a running turn order holds the controls; without one, the panel under it does
   const turnsRun = !!(battle?.active && battle.combat !== false && battle.turns && controllable.length > 0);
+  /** Who is coming at a character now: the acting character, if it declared this one as a target, and anyone whose
+   * attack on it is waiting for its defense. */
+  function threatsTo(id: string): string[] {
+    const t = battle?.combat !== false ? battle?.turns : undefined;
+    const out = new Set<string>();
+    if (t?.phase === 'act' && t.currentId && t.currentId !== id && t.decl?.[t.currentId]?.targets.includes(id)) out.add(nameOf(t.currentId));
+    for (const e of shownExchanges) if (e.stage === 'defend' && e.targetId === id && e.attackerId !== id) out.add(nameOf(e.attackerId));
+    return [...out];
+  }
+  const threatened = turnsRun ? controllable.filter(c => threatsTo(c.id).length > 0 && c.id !== battle?.turns?.currentId) : [];
+  threatFocus.current = () => {
+    const key = threatened.map(c => `${c.id}:${threatsTo(c.id).join('|')}`).join(',');
+    if (key === threatKey.current) return;
+    threatKey.current = key;
+    const first = threatened[0];
+    // only when the shown character is not the one acting (the GM running the attacker keeps its controls)
+    if (!first || activeChar?.id === battle?.turns?.currentId) return;
+    selectActive(first.id);
+    toast.warning(`${first.name} is targeted by ${threatsTo(first.id).join(', ')}`, { id: `threat-${first.id}`, description: 'Its controls are open in the turn order: react now if you want to (Reactions at the top of its card).', duration: 8000 });
+  };
   // planned moves on the map: this screen's own plans, and every declared move this round
   const mapPlans = battle?.turns && battle.combat !== false ? battle.tokens.flatMap(t => {
     const p = planned[t.id] ?? battle.turns!.decl?.[t.id]?.move;
@@ -1361,6 +1385,8 @@ export default function CampaignPage() {
     battle, nameOf, targeting, setTargeting, clearTargeting: id => setTargeting(t => (t?.attackerId === id ? null : t)), attack: startAttack, register: registerSheet,
     meleeAttackers: id => meleeAttackersOf(battle, id),
     shieldOf: id => battle?.tokens.find(t => t.id === id)?.shield ?? 0,
+    threatsTo,
+    pendingDefenses: id => shownExchanges.filter(e => e.stage === 'defend' && e.targetId === id && runsTarget(e)).length,
     reportHp,
     foughtThisRound: foughtWith,
     meleeRoll: meleeRollOf,
@@ -1452,7 +1478,7 @@ export default function CampaignPage() {
           <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
             planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn}
             controls={turnsRun ? controllable.map(c => ({ id: c.id, name: c.name })) : undefined} shownId={activeChar?.id} onShow={id => selectActive(id)}
-            card={turnsRun ? <CardSlot host={cardHost} /> : undefined} />
+            card={turnsRun ? <CardSlot host={cardHost} /> : undefined} threats={threatened.map(c => ({ id: c.id, name: c.name, by: threatsTo(c.id) }))} />
         )}
 
         {/* Without a turn order: one set of controls (health, stamina, mana, turns, attacks) for the character picked

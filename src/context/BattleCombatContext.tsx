@@ -43,6 +43,11 @@ export interface BattleCombatLink {
   shieldOf: (charId: string) => number;
   /** A card says what its health is now: at 0 the character is down (out of active play), back above 0 it returns. */
   reportHp: (charId: string, hp: number) => void;
+  /** Who is coming at this character right now: the acting character that declared it as a target, and anyone whose
+   * attack on it waits for its defense. */
+  threatsTo: (charId: string) => string[];
+  /** Attacks on this character waiting for a defense roll from this screen. */
+  pendingDefenses: (charId: string) => number;
   /** A card registers its sheet while it is open; returns the call that unregisters it. */
   register: (charId: string, sheet: CombatSheet) => () => void;
 }
