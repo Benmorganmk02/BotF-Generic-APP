@@ -21,7 +21,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   /** Saves a declaration (the GM's screen keeps it in the battle). */
   onDeclare: (charId: string, d: Declaration) => void;
   /** The attacks a character can declare (its weapons). */
-  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean; burst?: boolean; volley?: { familiarity: number; profLevel: number; shots: number } }[];
+  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean; burst?: boolean; volley?: { profLevel: number; shots: number; label: string } }[];
   /** Moves planned on this screen by dragging tokens in the Declare phase (not declared yet). */
   planned: Record<string, { x: number; y: number }>;
   onClearPlan: (charId: string) => void;
@@ -200,7 +200,7 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPl
   attackers: string[];
   /** The move planned by dragging the token on the map (how far, and how far it can walk). */
   plan?: { x: number; y: number; cost: number; left: number | null }; onClearPlan: () => void;
-  attacks: { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean; burst?: boolean; volley?: { familiarity: number; profLevel: number; shots: number } }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
+  attacks: { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean; burst?: boolean; volley?: { profLevel: number; shots: number; label: string } }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
 }) {
   const [kind, setKind] = useState<DeclKind>('attack');
   const [attack, setAttack] = useState(attacks[0]?.key ?? '');
@@ -288,7 +288,7 @@ export function turnStepOf(battle: BattleState | null | undefined, id: string): 
  * acts, what it declared, its declared move in one tap, and End turn. */
 export function TurnPanel({ battle, charId, isGM, mine, nameOf, attacksFor, planned, onClearPlan, onDeclare, onMoveNow, onEndTurn }: {
   battle: BattleState; charId: string; isGM: boolean; mine: ReadonlySet<string>; nameOf: (id: string) => string;
-  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean; burst?: boolean; volley?: { familiarity: number; profLevel: number; shots: number } }[];
+  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean; burst?: boolean; volley?: { profLevel: number; shots: number; label: string } }[];
   planned: Record<string, { x: number; y: number }>; onClearPlan: (charId: string) => void;
   onDeclare: (charId: string, d: Declaration) => void;
   onMoveNow: (charId: string, x: number, y: number) => void; onEndTurn: (charId: string) => void;

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
 import FireModePicker from '../sheet/FireModePicker';
 import FamiliarityControl from '../sheet/FamiliarityControl';
-import { gunProfLevel, gunFamiliarity, semiMaxTargets } from '../../utils/gunFamiliarity';
+import { gunProfLevel, gunVolley } from '../../utils/gunFamiliarity';
 import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
@@ -242,7 +242,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
             </div>
             {burst && opponents > 1 && roundsLeft > 0 && <p className="text-[11px] text-amber-400">Each burst goes at one target: its bullets can't be split.</p>}
             {!shares && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
-              volley={gunUsesFamiliarity(gun) ? { profLevel: gunProfLevel(c, gun), maxTargets: semiMaxTargets(gunFamiliarity(c, gun)) } : undefined}
+              volley={gunUsesFamiliarity(gun) ? { profLevel: gunProfLevel(c, gun), maxTargets: gunVolley(c, gun)?.maxTargets } : undefined}
               extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined, ...(burst ? { burst: burstBullets(roundsLeft) } : {}) }} />}
             <div className="text-[11px] text-muted-foreground font-mono">
               {prof ? `Prof(${profDice}d6${penalty ? `, -${penalty}: ${fit.reason}` : ''})` : `3 + ${mental.toUpperCase()}(${effAttr(c, mental)})`} + Weapon(+{bonus}d6: {bonusText})

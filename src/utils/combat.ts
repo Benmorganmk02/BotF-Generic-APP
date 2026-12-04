@@ -17,9 +17,9 @@ import type { Advantage } from '../context/DiceRollContext';
 import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
-import { gunFamiliarity, gunProfLevel, semiShotsPerRound } from './gunFamiliarity';
+import { gunVolley } from './gunFamiliarity';
 export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, rollsPerTarget, targetsNote } from './multiTarget';
-export { FAMILIARITY_MAX, semiShotsPerRound, semiMaxTargets, semiTargetPenalty, semiTargetRolls, semiTargetNote, shotTimeUsed, gunFamiliarity, gunProfLevel } from './gunFamiliarity';
+export { FAMILIARITY_MAX, semiTargetPenalty, semiTargetRolls, semiTargetNote, shotTimeUsed, shotStaminaCost, gunFamiliarity, gunProfLevel, gunVolley } from './gunFamiliarity';
 export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst } from './burstFire';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
@@ -138,7 +138,7 @@ export interface AttackOption {
   burst?: boolean;
   /** An automatic firearm on semi-auto or burst: the Familiarity rules (utils/gunFamiliarity) set how many shots it has
    * this round and the dice it loses at each extra target. */
-  volley?: { familiarity: number; profLevel: number; shots: number };
+  volley?: NonNullable<ReturnType<typeof gunVolley>>;
 }
 
 /** A melee weapon's attack dice: the same sum as its row on the NPC card and the sheet. */
@@ -192,7 +192,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
     const ammo = getLoadedAmmo(g), round = getLoadedRound(g);
     out.push({
       key: `gun:${g.id}`, kind: 'ranged', name: g.name, automatic: gunSharesRoll(g), burst: gunIsBurst(g) || undefined,
-      volley: gunUsesFamiliarity(g) ? { familiarity: gunFamiliarity(c, g), profLevel: gunProfLevel(c, g), shots: semiShotsPerRound(gunFamiliarity(c, g)) } : undefined, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
+      volley: gunUsesFamiliarity(g) ? gunVolley(c, g) ?? undefined : undefined, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
       damage: ammo && round
         ? { kind: 'gun', sides: ammo.sides, count: ammo.count, mult: 1, roundMult: round.multiplier, baseInjury: ammo.baseInjury, ap: round.ap || undefined, label: `${ammo.count}D${ammo.sides} by hit tier${round.ap ? `, AP ${round.ap > 0 ? '+' : ''}${round.ap}` : ''}` }
         : { kind: 'gun', sides: 6, count: 1, mult: 1, roundMult: 1, label: '1D6 by hit tier' },

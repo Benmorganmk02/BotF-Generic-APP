@@ -15,7 +15,7 @@ import {
   effAttr, effSkill, MAX_PROF_LEVEL,
 } from '../../utils/mechanics';
 import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, getRoundsLeft, gunSharesRoll, gunIsBurst, gunUsesFamiliarity } from '../../utils/gunData';
-import { gunProfLevel, gunFamiliarity, semiMaxTargets } from '../../utils/gunFamiliarity';
+import { gunProfLevel, gunVolley } from '../../utils/gunFamiliarity';
 import { burstBullets } from '../../utils/burstFire';
 import StatModifier from './StatModifier';
 import RollButton from '../dice/RollButton';
@@ -266,7 +266,7 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
               <RollButton label={`${g.name} Attack (${prof.name})`} diceCount={dice} size="sm" extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} />
             </span>
             {!gunSharesRoll(g) && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice}
-              volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: semiMaxTargets(gunFamiliarity(c, g)) } : undefined} extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} /></span>}
+              volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: gunVolley(c, g)?.maxTargets } : undefined} extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} /></span>}
           </div>
         );
       })}

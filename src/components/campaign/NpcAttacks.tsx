@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
 import FireModePicker from '../sheet/FireModePicker';
 import FamiliarityControl from '../sheet/FamiliarityControl';
-import { gunProfLevel, gunFamiliarity, semiMaxTargets } from '../../utils/gunFamiliarity';
+import { gunProfLevel, gunVolley } from '../../utils/gunFamiliarity';
 import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
@@ -170,7 +170,7 @@ function GunRow({ g }: { g: Firearm }) {
       <FireModePicker gun={g} compact />
       <FamiliarityControl gun={g} compact />
       {!shares && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
-        volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: semiMaxTargets(gunFamiliarity(c, g)) } : undefined}
+        volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: gunVolley(c, g)?.maxTargets } : undefined}
         extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined, ...(burst ? { burst: burstBullets(left) } : {}) }} /></span>}
       <span className="flex items-center gap-1" title="The target's Challenge to Hit: successes against it decide a graze, flesh wound, solid hit or vital hit">
         <span className="text-[10px] text-muted-foreground">vs</span>

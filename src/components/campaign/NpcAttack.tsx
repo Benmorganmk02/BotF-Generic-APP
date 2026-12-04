@@ -5,7 +5,7 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, semiTargetPenalty, shotTimeUsed } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, semiTargetPenalty, shotTimeUsed, shotStaminaCost } from '../../utils/combat';
 import FireModePicker from '../sheet/FireModePicker';
 import type { CombatExchange } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
@@ -110,10 +110,12 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   const pullsFor = (id: string) => Math.max(1, pulls[id] ?? 1);
   const totalPulls = picked.reduce((n, t) => n + pullsFor(t.token.id), 0);
   const timeUsed = volley ? shotTimeUsed(picked.map(t => pullsFor(t.token.id))) : 0;
+  // shots past the free ones cost 1 stamina each (bolt-action Familiarity 2 and 4)
+  const staminaCost = volley ? shotStaminaCost(timeUsed, volley.freeShots) : 0;
   const volleyDice = (i: number) => Math.max(0, dice - (volley ? semiTargetPenalty(i, volley.profLevel, noPenalty) : 0));
   const roundsNeeded = gun ? (volley ? (burst ? (totalPulls <= 1 ? Math.max(1, bullets) : totalPulls * 3) : Math.max(1, totalPulls)) : singleShot ? Math.max(1, picked.length) : 1) : 0;
   const noAction = inCombat && actionsLeft <= 0;
-  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : volley && timeUsed > volley.shots ? `That takes ${timeUsed} ${burst ? 'bursts' : 'shots'}' time; Familiarity ${volley.familiarity} gives ${volley.shots} this round` : dice <= 0 ? 'No dice to roll'
+  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : volley && timeUsed > volley.shots ? `That takes ${timeUsed} ${burst ? 'bursts' : 'shots'}' time; ${volley.label} Familiarity ${volley.familiarity} gives ${volley.shots} this round` : staminaCost > c.stamina.current ? `Needs ${staminaCost} stamina (${c.stamina.current} left)` : dice <= 0 ? 'No dice to roll'
     : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn'
     : gun && getRoundsLeft(gun) < roundsNeeded ? `Only ${getRoundsLeft(gun)} round${getRoundsLeft(gun) === 1 ? '' : 's'} loaded for ${roundsNeeded} shots` : (locked ?? '');
 
@@ -140,6 +142,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
     // extra target (less Proficiency); a burst is one roll read once per bullet. One defense roll per target covers all
     // the shots it takes from this attack.
     if (volley) {
+      if (staminaCost > 0) setCharacter(p => ({ ...p, stamina: { ...p.stamina, current: Math.max(0, p.stamina.current - staminaCost) } }));
       const id = newExchangeId();
       let left = gun ? getRoundsLeft(gun) : Infinity;
       picked.forEach((t, i) => {
@@ -160,7 +163,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
           } else {
             left -= 1;
             const r = rollPool(n, adv);
-            link.attack({ ...make(t, `${chosen.name} (semi-auto${tag ? `, shot${tag}` : ''})`, n, r), burst: { id, bullet: ++k, of: count } });
+            link.attack({ ...make(t, `${chosen.name} (${volley.label.toLowerCase()}${tag ? `, shot${tag}` : ''})`, n, r), burst: { id, bullet: ++k, of: count } });
           }
         }
       });
@@ -247,7 +250,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
       {volley && picked.length > 0 && (
         <div className="space-y-1 text-[11px]" data-volley>
           <p className={timeUsed > volley.shots ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
-            {burst ? 'Bursts' : 'Shots'} this round: {timeUsed} of {volley.shots} used (Familiarity {volley.familiarity}; turning to another target takes one {burst ? 'burst' : 'shot'}'s time)
+            {burst ? 'Bursts' : 'Shots'} this round: {timeUsed} of {volley.shots} used ({volley.label} Familiarity {volley.familiarity}; turning to another target takes one {burst ? 'burst' : 'shot'}'s time){staminaCost > 0 ? `. Costs ${staminaCost} stamina.` : ''}
           </p>
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             {picked.map((t, i) => (
