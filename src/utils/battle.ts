@@ -29,7 +29,7 @@ export interface BattleToken {
   /** Metres walked this turn (a character walks WALK_SPEED metres per turn). */
   moved?: number;
   /** Shield points on it (from a Shield spell): each one cancels one success of an attack, or one point of a spell
-   * (6 damage), and is used up doing it. */
+   * (10 damage), and is used up doing it. It lasts until the round ends. */
   shield?: number;
   /** Down at 0 health: greyed out on the map and out of active play (no turns, not a target). It stays in the campaign. */
   down?: boolean;

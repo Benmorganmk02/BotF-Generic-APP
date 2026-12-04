@@ -193,9 +193,11 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
   return out;
 }
 
-/** A spell has no attack roll (the magic roll already went into its mana). Its strength is in points: one per 6 damage
+/** A spell has no attack roll (the magic roll already went into its mana). Its strength is in points: one per 10 damage
  * (the bolt's mana plus each mana of empowerment). A shield point or a defense success cancels one point. */
-export const SPELL_POINT_DAMAGE = 6;
+export const SPELL_POINT_DAMAGE = 10;
+/** Healing stays at 6 HP per mana (first guess: only spell damage went up to 10). */
+export const SPELL_HEAL_PER_MANA = 6;
 export const spellPoints = (damage: number) => Math.max(0, Math.round(damage / SPELL_POINT_DAMAGE));
 
 // ── Defenses a character has ─────────────────────────────────────────────────
@@ -304,8 +306,8 @@ export interface CombatExchange {
  * - Ranged: the defender's Acrobatics or Intuition successes raise the difficulty if they beat it (first guess: the
  *   higher of the two counts); the shot must beat it. A firearm uses its hit tiers against it (matching it is a graze).
  * - The successes it won by then meet the armor: what armor stops does no damage but still wears the armor down.
- * - A shield (Shield spell) cancels successes first, one per point. A spell has points (one per 6 damage), not an attack
- *   roll: shield points and defense successes (Resist, when switched on) each cancel one; the rest does 6 damage each. */
+ * - A shield (Shield spell) cancels successes first, one per point. A spell has points (one per 10 damage), not an attack
+ *   roll: shield points and defense successes (Resist, when switched on) each cancel one; the rest does 10 damage each. */
 export function resolveDefense(ex0: CombatExchange, defense: NonNullable<CombatExchange['defense']>, armor: number, shield = 0): CombatExchange {
   if (ex0.defense) return ex0;
   // A Shield spell goes first: each point cancels one success of the attack (or one point of a spell) and is used up

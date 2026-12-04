@@ -70,7 +70,8 @@ export function nextStep(b: BattleState): BattleState {
   if (t.phase === 'declare') return { ...b, turns: { ...t, phase: 'act', currentId: phaseOrder(b, 'act')[0]?.id } };
   // after the last one acts: anyone with walking left can still move before the round is over
   if (t.phase === 'act') return { ...b, turns: { ...t, phase: 'move', currentId: undefined } };
-  const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0 })) };
+  // a new round: walking comes back, and Shield spells (they last one round) are gone
+  const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0, shield: undefined })) };
   return { ...fresh, turns: { ...t, round: t.round + 1, phase: 'declare', currentId: phaseOrder(b, 'declare')[0]?.id, decl: {} } };
 }
 
@@ -124,7 +125,7 @@ export const roundSignal = (b: BattleState | null, id: string): string | undefin
 /** The next round right away (the map's New round button): with a turn order, it goes to the next round's Declare
  * phase; without one, it counts a round. Either way everyone's walking, actions and reactions come back. */
 export function newRound(b: BattleState): BattleState {
-  const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0 })) };
+  const fresh: BattleState = { ...b, tokens: b.tokens.map(k => ({ ...k, moved: 0, shield: undefined })) };
   if (!b.turns) return { ...fresh, round: (b.round ?? 0) + 1 };
   return { ...fresh, turns: { ...b.turns, round: b.turns.round + 1, phase: 'declare', currentId: phaseOrder(b, 'declare')[0]?.id, decl: {} } };
 }

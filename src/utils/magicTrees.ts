@@ -46,7 +46,7 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       name: 'Fire Bolt',
       element: 'Fire',
       isBolt: true,
-      description: 'Hurl a bolt of fire at a target. Costs 1 mana for 6 fire damage. Can be empowered with additional mana for +6 damage per mana.',
+      description: 'Hurl a bolt of fire at a target. Costs 1 mana for 10 fire damage. Can be empowered with additional mana for +10 damage per mana.',
     },
     {
       id: 'blast',
@@ -65,7 +65,7 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       name: 'Lightning Bolt',
       element: 'Lightning',
       isBolt: true,
-      description: 'Hurl a bolt of lightning at a target. Costs 1 mana for 6 electric damage. Can be empowered with additional mana for +6 damage per mana.',
+      description: 'Hurl a bolt of lightning at a target. Costs 1 mana for 10 electric damage. Can be empowered with additional mana for +10 damage per mana.',
     },
     {
       id: 'chain',
@@ -84,7 +84,7 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       name: 'Frost Bolt',
       element: 'Frost',
       isBolt: true,
-      description: 'Hurl a bolt of frost at a target. Costs 1 mana for 6 frost damage. Can be empowered with additional mana for +6 damage per mana.',
+      description: 'Hurl a bolt of frost at a target. Costs 1 mana for 10 frost damage. Can be empowered with additional mana for +10 damage per mana.',
     },
     {
       id: 'wave_cone',
@@ -103,7 +103,7 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       name: 'Poison Bolt',
       element: 'Poison',
       isBolt: true,
-      description: 'Hurl a bolt of poison at a target. Costs 1 mana for 6 poison damage. Can be empowered with additional mana for +6 damage per mana.',
+      description: 'Hurl a bolt of poison at a target. Costs 1 mana for 10 poison damage. Can be empowered with additional mana for +10 damage per mana.',
     },
     {
       id: 'healing',
@@ -119,7 +119,7 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       name: 'Arcane Bolt',
       element: 'Arcane',
       isBolt: true,
-      description: 'Hurl a bolt of arcane energy at a target. Costs 1 mana for 6 arcane damage. Can be empowered with additional mana for +6 damage per mana.',
+      description: 'Hurl a bolt of arcane energy at a target. Costs 1 mana for 10 arcane damage. Can be empowered with additional mana for +10 damage per mana.',
     },
     {
       id: 'shield',
@@ -127,7 +127,7 @@ const ELEMENTS_SCHOOL: MagicSchool = {
       element: 'Arcane',
       isBolt: true,
       requiresAbilityId: 'arcane_bolt',
-      description: 'Requires Arcane Bolt. Its own spell: costs 1 mana for 1 shield point, and each extra mana adds 1 more. Each point cancels one success of an attack, or one point of a magic attack (6 damage), and is used up doing it, so the shield is a pool that breaks when it runs out. Shaped with Blast or Wave / Cone, it becomes an area shield.',
+      description: 'Requires Arcane Bolt. Its own spell: costs 1 mana for 1 shield point, and each extra mana adds 1 more. Each point cancels one success of an attack, or one point of a magic attack (10 damage), and is used up doing it, so the shield is a pool that breaks when it runs out. It is a reaction: cast it any time in a round, and it lasts until the round ends. Shaped with Blast or Wave / Cone, it becomes an area shield.',
     },
     // ── Molding ──
     {

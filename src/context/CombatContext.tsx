@@ -140,6 +140,8 @@ export function CombatProvider({ children, onTurnStart }: { children: ReactNode;
   );
 }
 
+/** The turn tracker, or null outside a sheet that has one. */
+export const useCombatOptional = () => useContext(CombatCtx);
 export function useCombat() {
   const ctx = useContext(CombatCtx);
   if (!ctx) throw new Error('useCombat must be used within CombatProvider');

@@ -851,8 +851,9 @@ export default function CampaignPage() {
     const area = b && me && aimingRef.current?.casterId === casterId ? battleSpellArea(b, casterId, shape, aim, hops) : null;
     if (!b || !me || !area) { toast.success(`Cast ${info.label}`, { description: info.mana }); return; }
     if (me.down) { toast.error('Down at 0 health', { description: 'A character that is down cannot cast on the map.' }); return; }
-    // casting a spell on the map uses the caster's action, like an attack (when its turn tracker is in combat)
-    if (b.combat !== false) sheets.current.get(casterId)?.spendAction?.();
+    // casting a spell on the map uses the caster's action, like an attack (when its turn tracker is in combat). A Shield
+    // is a reaction instead: the Spell Builder already took the reaction when it was cast.
+    if (b.combat !== false && !shape.isShield) sheets.current.get(casterId)?.spendAction?.();
     const gm = !!dataRef.current?.campaign.isGM;
     // a Shield spell: its points go on the allies it covers (not an attack)
     const hitList = shape.isShield ? shieldRecipients(b, casterId, area, aim) : [...area.hitIds];
@@ -871,7 +872,7 @@ export default function CampaignPage() {
     const hitTokens = b.tokens.filter(t => area.hitIds.has(t.id) && t.id !== casterId);
     const names = hitTokens.map(t => tokenName(t, user?.id ?? '', gm));
     // A damaging spell is an attack on everyone it hits. It has no attack roll (the magic roll went into its mana): its
-    // strength is its points, one per 6 damage. A shield, or a defense roll while Resist is switched on, cancels points.
+    // strength is its points, one per 10 damage. A shield, or a defense roll while Resist is switched on, cancels points.
     const points = spellPoints(info.amount);
     if (!shape.isHealing && info.amount > 0) {
       for (const t of hitTokens) {

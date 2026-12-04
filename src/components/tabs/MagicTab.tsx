@@ -7,7 +7,8 @@ import { AbilityEntry, MagicSource } from '../../types/character';
 import { getAvailAbilityPts, getManaMax, getMagicRollDice, getFabricatedVocation } from '../../utils/mechanics';
 import { MAGIC_SOURCES, MAGIC_SOURCE_INFO, FABRICATED_NAMES, applyMagicSource, manaPoolFormula, magicRollFormula } from '../../utils/magic';
 import { useDiceRoll } from '../../context/DiceRollContext';
-import { useCombat } from '../../context/CombatContext';
+import { useCombat, useCombatOptional } from '../../context/CombatContext';
+import { SPELL_POINT_DAMAGE, SPELL_HEAL_PER_MANA } from '../../utils/combat';
 import RollButton from '../dice/RollButton';
 import {
   MAGIC_SCHOOLS, checkStormPrereq, checkDynamicIllusionPrereq,
@@ -173,6 +174,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
   const isHealing = selectedBoltId === 'healing';
   // Shield is its own spell: shield points instead of damage; Blast or Wave / Cone make it an area shield (no Chain)
   const isShield = selectedBoltId === 'shield';
+  const tracker = useCombatOptional();
   const unlockedModifiers = modifiers.filter(m => takenIds.has(m.id));
 
   // Spell Molding: with no levels a bolt can only be empowered; level 1 allows one shape at a time; level 2+ several.
@@ -217,7 +219,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
   // Calculate totals
   const baseMana = selectedBolt ? 1 : 0;
   // a Shield is 1 point for its mana and 1 more per mana of empowerment; the bolts do 6 (damage or healing) per mana
-  const perMana = isShield ? 1 : 6;
+  const perMana = isShield ? 1 : isHealing ? SPELL_HEAL_PER_MANA : SPELL_POINT_DAMAGE;
   const baseDmg = selectedBolt ? perMana : 0;
   const empowerDmg = empowerMana * perMana;
 
@@ -389,7 +391,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
           <div className="flex items-center gap-2">
             <span className="text-xs text-foreground">Empower:</span>
             <Stepper value={empowerMana} onChange={setEmpowerMana} min={0} />
-            <span className="text-[10px] text-muted-foreground">mana (+{isShield ? '1 shield point' : `6 ${isHealing ? 'HP' : 'dmg'}`} each)</span>
+            <span className="text-[10px] text-muted-foreground">mana (+{isShield ? '1 shield point' : `${perMana} ${isHealing ? 'HP' : 'dmg'}`} each)</span>
           </div>
 
           {/* Spell summary — stacked cards */}
@@ -400,7 +402,7 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                 <span className="font-semibold text-foreground">{selectedBolt.name}</span>
                 <span className="text-muted-foreground">1 mana</span>
               </div>
-              <p className="text-muted-foreground">{isShield ? '1 shield point (cancels 1 attack success or 1 spell point)' : isHealing ? '6 HP healed' : `6 ${elementName} damage`}</p>
+              <p className="text-muted-foreground">{isShield ? '1 shield point (cancels 1 attack success or 1 spell point). A reaction; lasts until the round ends' : isHealing ? `${perMana} HP healed` : `${perMana} ${elementName} damage`}</p>
             </div>
 
             {/* Empower */}
@@ -416,8 +418,8 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                     {isShield
                       ? `+${empowerDmg} shield point${empowerDmg === 1 ? '' : 's'}`
                       : isHealing
-                      ? `+${empowerDmg} bonus healing (${empowerMana} × 6 HP)`
-                      : `+${empowerDmg} bonus damage (${empowerMana} × 6 dmg)`
+                      ? `+${empowerDmg} bonus healing (${empowerMana} × ${perMana} HP)`
+                      : `+${empowerDmg} bonus damage (${empowerMana} × ${perMana} dmg)`
                     }
                   </p>
                 </div>
@@ -475,6 +477,8 @@ export function SpellBuilder({ takenIds, currentMana, onSpendMana, riverMana, on
                   className="w-full mt-1"
                   disabled={!canCast}
                   onClick={() => {
+                    // a Shield is a reaction (cast any time in a round): in combat it takes one
+                    if (isShield && tracker?.inCombat && !tracker.spendReaction()) { toast.error('No reaction left', { description: 'A Shield is cast as a reaction. New Turn gives them back.' }); return; }
                     onSpendMana(poolCost);
                     const spellName = selectedBolt.name + (modSummaries.length > 0 ? ` + ${modSummaries.map(m => m.label).join(' + ')}` : '');
                     const manaText = `${totalMana} mana: ${freeMana} from your magic roll, ${poolCost} from your pool`;
