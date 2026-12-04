@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import SingleShotRolls from '../sheet/SingleShotRolls';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
@@ -14,7 +15,6 @@ import { Copy, Edit2, Trash2, Target, Link, Unlink, ChevronUp, ChevronDown, Aler
 import RollButton from '../dice/RollButton';
 import DamageRollButton from '../dice/DamageRollButton';
 import OpponentCounter from '../sheet/OpponentCounter';
-import { useMultiTargetPenalty } from '../../context/CombatContext';
 
 interface Props { bow: Bow; onEdit: () => void; onDelete: () => void; onCopy?: () => void; onMoveUp?: () => void; onMoveDown?: () => void; }
 
@@ -27,7 +27,7 @@ export default function BowCard({ bow, onEdit, onDelete, onCopy, onMoveUp, onMov
   const linkedProf = bow.linkedProficiencyId ? c.proficiencies.find(p => p.id === bow.linkedProficiencyId) : undefined;
 
   const aimDice = getBowAimDice(c, bow, linkedProf);
-  const attackDice = Math.max(0, getBowAttackDice(c, linkedProf) - useMultiTargetPenalty() - useInjuryPenalty());
+  const attackDice = Math.max(0, getBowAttackDice(c, linkedProf) - useInjuryPenalty());
   const mult = getBowMultiplier(bow.style, bow.drawWeight);
   const die = getBowDie(bow.drawWeight);
   const wData = BOW_DRAW_WEIGHTS.find(d => d.id === bow.drawWeight)!;
@@ -137,7 +137,8 @@ export default function BowCard({ bow, onEdit, onDelete, onCopy, onMoveUp, onMov
           </div>
         </div>
 
-        <OpponentCounter />
+        <OpponentCounter singleShot />
+        <SingleShotRolls label={`${bow.name} — Attack`} baseDice={attackDice} />
 
         {/* Damage */}
         <div className="flex items-center justify-between gap-2">

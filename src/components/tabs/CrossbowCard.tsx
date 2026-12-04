@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import SingleShotRolls from '../sheet/SingleShotRolls';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
@@ -14,7 +15,6 @@ import { Copy, Edit2, Trash2, Target, Link, Unlink, ChevronUp, ChevronDown, Refr
 import RollButton from '../dice/RollButton';
 import DamageRollButton from '../dice/DamageRollButton';
 import OpponentCounter from '../sheet/OpponentCounter';
-import { useMultiTargetPenalty } from '../../context/CombatContext';
 
 interface Props { crossbow: Crossbow; onEdit: () => void; onDelete: () => void; onCopy?: () => void; onMoveUp?: () => void; onMoveDown?: () => void; }
 
@@ -28,7 +28,7 @@ export default function CrossbowCard({ crossbow, onEdit, onDelete, onCopy, onMov
     ? c.proficiencies.find(p => p.id === crossbow.linkedProficiencyId) : undefined;
 
   const aimDice = getCrossbowAimDice(c, crossbow, linkedProf);
-  const attackDice = Math.max(0, getCrossbowAttackDice(c) - useMultiTargetPenalty() - useInjuryPenalty());
+  const attackDice = Math.max(0, getCrossbowAttackDice(c) - useInjuryPenalty());
   const mult = getCrossbowMultiplier(crossbow.drawWeight);
   const die = getCrossbowDie(crossbow.drawWeight);
   const xbData = CROSSBOW_DRAW_WEIGHTS.find(d => d.id === crossbow.drawWeight)!;
@@ -135,7 +135,8 @@ export default function CrossbowCard({ crossbow, onEdit, onDelete, onCopy, onMov
           </div>
         </div>
 
-        <OpponentCounter />
+        <OpponentCounter singleShot />
+        <SingleShotRolls label={`${crossbow.name} — Attack`} baseDice={attackDice} />
 
         {/* Damage */}
         <div className="flex items-center justify-between gap-2">

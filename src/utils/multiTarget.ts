@@ -12,6 +12,39 @@ export function multiTargetPenalty(targets: number, freeTargets = 0, ignore = fa
   for (let k = 1; k < targets; k++) if (k > freeTargets) total += k === 1 ? 2 : 1;
   return total;
 }
+/** Single-shot ranged weapons (bows, crossbows, and firearms that are not automatic) do not share one roll: each target
+ * gets its own attack roll. The first target is rolled as normal; the 2nd at -2 dice and 1 level of disadvantage, the
+ * 3rd at -4 and 2 levels, and so on (first guess past the 3rd: -2 and 1 level more each). Free targets and "penalty
+ * removed" work as in the melee rule. `index` counts targets from 0. */
+export interface TargetPenalty { dice: number; disLvl: number }
+export function singleShotPenalty(index: number, freeTargets = 0, ignore = false): TargetPenalty {
+  const k = ignore ? 0 : Math.max(0, index - freeTargets);
+  return { dice: 2 * k, disLvl: k };
+}
+/** Every target's roll for a single-shot ranged attack: its dice and its disadvantage levels. */
+export function singleShotRolls(baseDice: number, targets: number, freeTargets = 0, ignore = false): { dice: number; disLvl: number }[] {
+  return Array.from({ length: Math.max(1, targets) }, (_, i) => {
+    const p = singleShotPenalty(i, freeTargets, ignore);
+    return { dice: Math.max(0, baseDice - p.dice), disLvl: p.disLvl };
+  });
+}
+/** In words: "3 targets, one roll each: 2nd -2 dice and 1 disadvantage, 3rd -4 dice and 2 disadvantage". */
+export function singleShotNote(targets: number, freeTargets = 0, ignore = false): string {
+  if (targets <= 1) return '';
+  const parts = Array.from({ length: targets - 1 }, (_, j) => {
+    const p = singleShotPenalty(j + 1, freeTargets, ignore);
+    return `${ordinal(j + 2)} ${p.dice ? `-${p.dice} dice, ${p.disLvl} disadvantage` : 'no penalty'}`;
+  });
+  return `${targets} targets, one roll each: ${parts.join('; ')}${ignore ? ' (penalty removed)' : ''}`;
+}
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
+/** Which rule an attack uses on several targets: one shared roll (melee, automatic firearms) or one roll per target
+ * (single-shot ranged weapons). */
+export const isSingleShot = (o: { kind: string; automatic?: boolean }) => o.kind === 'ranged' && !o.automatic;
+/** The note for any attack on several targets, by its rule. */
+export const targetsNote = (o: { kind: string; automatic?: boolean; freeTargets?: number } | null | undefined, targets: number, ignore = false) =>
+  o && isSingleShot(o) ? singleShotNote(targets, o.freeTargets ?? 0, ignore) : multiTargetNote(targets, o?.freeTargets ?? 0, ignore);
+
 /** In words, for the attack card: "-2 dice for 2 targets". */
 export function multiTargetNote(targets: number, freeTargets = 0, ignore = false): string {
   if (targets <= 1) return '';

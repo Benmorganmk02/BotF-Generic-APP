@@ -10,14 +10,14 @@ import { effAttr, effSkill, getProfDice, getBowAttackDice, getCrossbowAttackDice
 import { getWeaponModifier, getTotalMultiplierForHandedness, getMultiplierDisplay, getDamageDie, parseDieSides, HEAD_CATEGORIES } from './weaponData';
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice } from './swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from './rangedData';
-import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitTier, getTierDamage, hitTierLabel } from './gunData';
+import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitTier, getTierDamage, hitTierLabel, AUTO_CYCLING } from './gunData';
 import type { HitTierKey } from './gunData';
 import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
 import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
-export { multiTargetPenalty, multiTargetNote, weaponFreeTargets } from './multiTarget';
+export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, targetsNote } from './multiTarget';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
  * spells land). Turn them on here. */
@@ -124,6 +124,8 @@ export interface AttackOption {
   blocked?: string;
   /** Extra targets this attack can add without the multi-target penalty (a Greatsword's "additional opponent for free"). */
   freeTargets?: number;
+  /** An automatic firearm: several targets share one roll (the melee rule). Other ranged weapons roll per target. */
+  automatic?: boolean;
 }
 
 /** A melee weapon's attack dice: the same sum as its row on the NPC card and the sheet. */
@@ -176,7 +178,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
   for (const g of c.firearms ?? []) {
     const ammo = getLoadedAmmo(g), round = getLoadedRound(g);
     out.push({
-      key: `gun:${g.id}`, kind: 'ranged', name: g.name, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
+      key: `gun:${g.id}`, kind: 'ranged', name: g.name, automatic: g.cycling === AUTO_CYCLING, dice: less(getGunAttackDice(c, g)), range: GUN_RANGE[g.receiver] ?? GUN_RANGE_DEFAULT, gunId: g.id,
       damage: ammo && round
         ? { kind: 'gun', sides: ammo.sides, count: ammo.count, mult: 1, roundMult: round.multiplier, baseInjury: ammo.baseInjury, label: `${ammo.count}D${ammo.sides} by hit tier` }
         : { kind: 'gun', sides: 6, count: 1, mult: 1, roundMult: 1, label: '1D6 by hit tier' },

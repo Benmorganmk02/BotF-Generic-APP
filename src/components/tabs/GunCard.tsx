@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import SingleShotRolls from '../sheet/SingleShotRolls';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
 import { useDiceRoll } from '../../context/DiceRollContext';
@@ -7,7 +8,7 @@ import { getProfDice, effAttr } from '../../utils/mechanics';
 import {
   getAmmo, ammoDice, getGunProfDef, resolveGunProf, getGunWeaponBonus, getGunBonusParts, getGunReceiver, describeGun,
   getTierDamage, hitTierLabel, DAMAGE_TIERS, getMagazineSize, getRoundsLeft, ammoKey, getAmmoCount, getLoadedAmmo, getLoadedRound, getLoadOptions, fmtMult, fmtAp,
-  type HitTierKey, type Ammo, type AmmoRound,
+  AUTO_CYCLING, type HitTierKey, type Ammo, type AmmoRound,
 } from '../../utils/gunData';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -80,7 +81,10 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
   // Stabilizing takes a reaction and removes every barrel-length and ammo-size penalty, on the first shot only.
   const [stabilized, setStabilized] = usePersistedState(`botv_stab:${gun.id}`, false);
   const { turnKey, reactionsLeft, spendReaction, refundReaction } = useCombat();
-  const multiPenalty = useMultiTargetPenalty();
+  // an automatic gun shares one roll among its targets (the melee rule); a single-shot gun rolls once per target
+  const automatic = gun.cycling === AUTO_CYCLING;
+  const sharedPenalty = useMultiTargetPenalty();
+  const multiPenalty = automatic ? sharedPenalty : 0;
   const injuryPenalty = useInjuryPenalty();
   // Stabilizing spends a reaction from the turn's pool; taking it back refunds it.
   const toggleStabilize = () => {
@@ -230,6 +234,8 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
               {roundsLeft <= 0 ? <span className="text-[11px] text-destructive">Reload to fire</span> : <RollButton label={`${gun.name} Attack`} diceCount={attackDice} size="sm"
                 extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}
             </div>
+            {!automatic && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
+              extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}
             <div className="text-[11px] text-muted-foreground font-mono">
               {prof ? `Prof(${profDice}d6${penalty ? `, -${penalty}: ${fit.reason}` : ''})` : `3 + ${mental.toUpperCase()}(${effAttr(c, mental)})`} + Weapon(+{bonus}d6: {bonusText})
             </div>

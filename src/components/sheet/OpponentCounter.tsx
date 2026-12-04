@@ -2,10 +2,11 @@ import { Minus, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCombat } from '../../context/CombatContext';
-import { multiTargetPenalty } from '../../utils/multiTarget';
+import { multiTargetPenalty, singleShotNote } from '../../utils/multiTarget';
 
 /** Number of opponents being attacked. Shared across all weapons on the sheet. */
-export default function OpponentCounter() {
+/** `singleShot`: a single-shot ranged weapon, which rolls once per target instead of taking dice off one roll. */
+export default function OpponentCounter({ singleShot = false }: { singleShot?: boolean }) {
   const { opponents, setOpponents, noMultiPenalty, setNoMultiPenalty } = useCombat();
   const penalty = multiTargetPenalty(opponents, 0, noMultiPenalty);
   return (
@@ -24,7 +25,8 @@ export default function OpponentCounter() {
       </Button>
       {opponents > 1 && (
         <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground basis-full justify-end">
-          <span className={penalty ? 'text-amber-400 font-semibold' : ''}>{penalty ? `-${penalty} attack dice` : 'No penalty'}</span>
+          {singleShot ? <span className={noMultiPenalty ? '' : 'text-amber-400 font-semibold'}>{singleShotNote(opponents, 0, noMultiPenalty)}</span>
+            : <span className={penalty ? 'text-amber-400 font-semibold' : ''}>{penalty ? `-${penalty} attack dice` : 'No penalty'}</span>}
           <label className="flex items-center gap-1 cursor-pointer" title="Tick when a weapon or ability removes the multi-target penalty (a Greatsword's first added target is free on its own)">
             <input type="checkbox" className="h-3 w-3 accent-primary" checked={noMultiPenalty} onChange={e => setNoMultiPenalty(e.target.checked)} />penalty removed
           </label>

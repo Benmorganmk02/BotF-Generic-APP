@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { BattleState } from '../../utils/battle';
 import type { Declaration, DeclKind, Initiative } from '../../utils/turnOrder';
 import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropFromOrder, meleeAttackersOf, DECL_KINDS, MAX_NOTE } from '../../utils/turnOrder';
-import { multiTargetNote } from '../../utils/combat';
+import { targetsNote, isSingleShot } from '../../utils/combat';
 import { stepCost, movementLeft, WALK_SPEED } from '../../utils/battle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,7 +21,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   /** Saves a declaration (the GM's screen keeps it in the battle). */
   onDeclare: (charId: string, d: Declaration) => void;
   /** The attacks a character can declare (its weapons). */
-  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number }[];
+  attacksFor: (charId: string) => { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean }[];
   /** Moves planned on this screen by dragging tokens in the Declare phase (not declared yet). */
   planned: Record<string, { x: number; y: number }>;
   onClearPlan: (charId: string) => void;
@@ -165,7 +165,7 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPl
   attackers: string[];
   /** The move planned by dragging the token on the map (how far, and how far it can walk). */
   plan?: { x: number; y: number; cost: number; left: number | null }; onClearPlan: () => void;
-  attacks: { key: string; name: string; freeTargets: number }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
+  attacks: { key: string; name: string; freeTargets: number; kind: string; automatic?: boolean }[]; gmForPlayer: boolean; onDeclare: (d: Declaration) => void;
 }) {
   const [kind, setKind] = useState<DeclKind>('attack');
   const [attack, setAttack] = useState(attacks[0]?.key ?? '');
@@ -174,7 +174,8 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPl
   const chosen = attacks.find(a => a.key === attack);
   const aims = kind === 'attack' || kind === 'spell';
   // melee attackers declared against this character count as targets too; its attack only hits the ones picked
-  const engaged = new Set([...targets, ...attackers]).size;
+  // single-shot ranged weapons roll once per target, so melee attackers don't count there
+  const engaged = chosen && isSingleShot(chosen) ? targets.length : new Set([...targets, ...attackers]).size;
   const toggle = (id: string) => setTargets(l => (l.includes(id) ? l.filter(k => k !== id) : [...l, id]));
   const submit = () => onDeclare({
     kind, attack: kind === 'attack' ? chosen?.key : undefined, attackName: kind === 'attack' ? chosen?.name : undefined,
@@ -208,7 +209,7 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPl
               </Button>
             ))}
           </div>
-          {kind === 'attack' && engaged > 1 && <p className="text-[11px] text-amber-400">{multiTargetNote(engaged, chosen?.freeTargets ?? 0)}</p>}
+          {kind === 'attack' && engaged > 1 && <p className="text-[11px] text-amber-400">{targetsNote(chosen, engaged)}</p>}
         </div>
       )}
       <div className="flex items-center gap-2 flex-wrap text-[11px]">

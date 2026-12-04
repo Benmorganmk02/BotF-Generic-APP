@@ -5,7 +5,7 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, multiTargetNote } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty } from '../../utils/combat';
 import type { CombatExchange } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
 import type { InjuryLocation } from '../../types/character';
@@ -43,7 +43,9 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   // The opponent counter (a Greatsword's dice per extra opponent) follows the number of targets picked here
   // Melee attackers declared against this character count as its targets too (only the picked ones are hit)
   const attackers = (link?.meleeAttackers(myId) ?? []).filter(id => !targetIds.includes(id));
-  const engaged = targetIds.length + attackers.length;
+  // single-shot ranged weapons roll once per target: melee attackers are not shots, so they do not count there
+  const singleShot = !!chosen && isSingleShot(chosen);
+  const engaged = singleShot ? targetIds.length : targetIds.length + attackers.length;
   useEffect(() => { if (targeting && engaged !== opponents) setOpponents(Math.max(1, engaged)); }, [engaged, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // While an attack is chosen here, the map shows its reach around this character
@@ -83,12 +85,18 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   // a tap adds a target, or takes it off again: several targets are one attack roll against all of them
   const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : [...targetIds, id] });
   // everyone it counts as fighting: who it attacks now, plus everyone who declared a melee attack on it
-  const engagedNow = new Set([...picked.map(t => t.token.id), ...link.meleeAttackers(myId)]).size;
-  const penalty = chosen ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
+  const engagedNow = singleShot ? picked.length : new Set([...picked.map(t => t.token.id), ...link.meleeAttackers(myId)]).size;
+  // melee and automatic firearms: one roll against everyone, less the multi-target penalty. Single-shot ranged: one
+  // roll per target, each later target at fewer dice and more disadvantage (the first is rolled as normal).
+  const shots = chosen && singleShot ? singleShotRolls(chosen.dice, picked.length, chosen.freeTargets ?? 0, noPenalty) : [];
+  const penalty = chosen && !singleShot ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
   const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
+  const gun = chosen?.gunId ? (c.firearms ?? []).find(g => g.id === chosen.gunId) : undefined;
+  const roundsNeeded = gun ? (singleShot ? Math.max(1, picked.length) : 1) : 0;
   const noAction = inCombat && actionsLeft <= 0;
   const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : dice <= 0 ? 'No dice to roll'
-    : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn' : '';
+    : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn'
+    : gun && getRoundsLeft(gun) < roundsNeeded ? `Only ${getRoundsLeft(gun)} round${getRoundsLeft(gun) === 1 ? '' : 's'} loaded for ${roundsNeeded} shots` : '';
 
   const difficulty = chosen?.kind === 'ranged' && target ? rangeDifficulty(target.gap, chosen.range) : null;
 
@@ -97,22 +105,33 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
     if (inCombat && !spendAction()) { toast.error('No action left this turn', { description: 'New Turn gives it back.' }); return; }
     if (chosen.gunId) {
       const gid = chosen.gunId;
-      setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(x => (x.id === gid ? { ...x, rounds: Math.max(0, getRoundsLeft(x) - 1) } : x)) }));
+      setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(x => (x.id === gid ? { ...x, rounds: Math.max(0, getRoundsLeft(x) - roundsNeeded) } : x)) }));
     }
-    // one roll against every target; each target defends against it on its own
-    const r = rollPool(dice, adv);
-    const name = picked.length > 1 ? `${chosen.name} (${picked.length} targets${penalty ? `, -${penalty}` : ''})` : chosen.name;
-    for (const t of picked) {
+    const make = (t: (typeof picked)[number], name: string, n: number, r: ReturnType<typeof rollPool>): CombatExchange => {
       const diff = chosen.kind === 'ranged' ? (typed ?? rangeDifficulty(t.gap, chosen.range)) : null;
-      const ex: CombatExchange = {
+      return {
         id: newExchangeId(), at: Date.now(), senderId: '', attackerId: myId, targetId: t.token.id, kind: chosen.kind, gap: t.gap,
-        attack: { name, dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
+        attack: { name, dice: n, rolls: r.dice, successes: r.successes, threshold: r.threshold },
         damage: chosen.damage, stage: 'defend',
         location: targeted ? loc : DEFAULT_LOCATION, targeted,
         ...(diff !== null ? { difficulty: { base: diff, cover: 'none' as const } } : {}),
       };
-      link.attack(ex);
+    };
+    // single-shot ranged: each target gets its own roll (one shot each)
+    if (singleShot) {
+      picked.forEach((t, i) => {
+        const s = shots[i];
+        const r = rollPool(s.dice, adv, { disLvl: s.disLvl });
+        const p = singleShotPenalty(i, chosen.freeTargets ?? 0, noPenalty);
+        const name = picked.length > 1 ? `${chosen.name} (shot ${i + 1} of ${picked.length}${p.disLvl ? `, -${p.dice} dice, ${p.disLvl} disadvantage` : ''})` : chosen.name;
+        link.attack(make(t, name, s.dice, r));
+      });
+      return;
     }
+    // one roll against every target; each target defends against it on its own
+    const r = rollPool(dice, adv);
+    const name = picked.length > 1 ? `${chosen.name} (${picked.length} targets${penalty ? `, -${penalty}` : ''})` : chosen.name;
+    for (const t of picked) link.attack(make(t, name, dice, r));
   };
 
   return (
@@ -164,7 +183,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
           )}
           {engagedNow > 1 && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <span className={penalty ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{multiTargetNote(engagedNow, chosen.freeTargets ?? 0, noPenalty)}</span>
+              <span className={penalty || (singleShot && !noPenalty) ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{targetsNote(chosen, engagedNow, noPenalty)}</span>
               <label className="flex items-center gap-1 cursor-pointer text-muted-foreground" title="Tick this when a weapon or ability removes the multi-target penalty">
                 <input type="checkbox" className="h-3 w-3 accent-primary" checked={noPenalty} onChange={e => setNoPenalty(e.target.checked)} />A weapon or ability removes the penalty
               </label>
@@ -204,7 +223,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
           ))}
         </div>
         <Button size="sm" className="h-8 gap-1" disabled={!!why} onClick={roll}>
-          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${dice}d6)` : ''}
+          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${singleShot && shots.length > 1 ? shots.map(x => `${x.dice}d6`).join(' / ') : `${dice}d6`})` : ''}
         </Button>
         {why && <span className="text-[11px] text-muted-foreground">{why}</span>}
       </div>
