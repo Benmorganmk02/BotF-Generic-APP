@@ -227,7 +227,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   const showDeclare = step === 'declare' && !!turnPanel;
   const attackOpen = step === undefined || step === 'act';
   const shownTab = tab === 'declare' ? (showDeclare ? 'declare' : 'weapons')
-    : tab === 'attack' ? (combat?.battle?.active && attackOpen ? 'attack' : 'weapons') : tab;
+    : tab === 'attack' ? (combat?.battle?.active ? 'attack' : 'weapons') : tab;
   const statusLabel = status === 'saving' ? 'Saving...' : status === 'dirty' ? 'Unsaved' : status === 'error' ? 'Save failed, retrying' : 'Saved';
 
   return (
@@ -292,7 +292,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
       <Tabs value={shownTab} onValueChange={setTab}>
         <TabsList className="h-8 w-full">
           {showDeclare && <TabsTrigger value="declare" className="flex-1 text-xs py-1 px-1 data-[state=active]:bg-amber-500 data-[state=active]:text-black">Declare</TabsTrigger>}
-          {combat?.battle?.active && <TabsTrigger value="attack" disabled={!attackOpen} title={attackOpen ? undefined : 'Attacks open on its turn to act'} className="flex-1 text-xs py-1 px-1">Attack</TabsTrigger>}
+          {combat?.battle?.active && <TabsTrigger value="attack" title={attackOpen ? undefined : 'Check the attack now; it can be made on its turn to act'} className="flex-1 text-xs py-1 px-1">Attack</TabsTrigger>}
           <TabsTrigger value="weapons" className="flex-1 text-xs py-1 px-1">Weapons</TabsTrigger>
           <TabsTrigger value="magic" className="flex-1 text-xs py-1 px-1">Magic</TabsTrigger>
           <TabsTrigger value="abilities" className="flex-1 text-xs py-1 px-1">Abilities</TabsTrigger>
@@ -308,7 +308,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
           <NpcAttacks />
         </TabsContent>
         {showDeclare && <TabsContent value="declare" className="mt-2">{turnPanel}</TabsContent>}
-        {combat?.battle?.active && <TabsContent value="attack" className="mt-2"><NpcAttack onOpenMagic={() => setTab('magic')} /></TabsContent>}
+        {combat?.battle?.active && <TabsContent value="attack" className="mt-2"><NpcAttack onOpenMagic={() => setTab('magic')} locked={attackOpen ? undefined : step === 'declare' ? 'Declaring now: the attack itself is made on its turn to act' : 'Not its turn to act: check the rolls now, attack on its turn'} /></TabsContent>}
         <TabsContent value="magic" className="mt-2"><NpcMagic preset={shieldPreset} /></TabsContent>
         <TabsContent value="abilities" className="mt-2"><NpcAbilities /></TabsContent>
         <TabsContent value="armor" className="mt-2"><NpcArmor /></TabsContent>

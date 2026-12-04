@@ -20,7 +20,12 @@ const ADV: { key: Advantage; label: string }[] = [
 
 /** The Attack tab on a character card: pick a weapon, pick a target within its reach (here or by tapping the map), and
  * roll. The target's screen is asked for a defense roll; the result and the damage roll show under the map. */
-export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void }) {
+export default function NpcAttack({ onOpenMagic, locked }: {
+  onOpenMagic?: () => void;
+  /** Set when it is not this character's turn to act: everything can be set up and checked (weapon, targets, dice),
+   * only the attack itself waits. The text says why. */
+  locked?: string;
+}) {
   const { character: c, setCharacter } = useChar();
   const { opponents, setOpponents, inCombat, actionsLeft, spendAction, noMultiPenalty: noPenalty, setNoMultiPenalty: setNoPenalty } = useCombat();
   const link = useBattleCombat();
@@ -96,7 +101,7 @@ export default function NpcAttack({ onOpenMagic }: { onOpenMagic?: () => void })
   const noAction = inCombat && actionsLeft <= 0;
   const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : dice <= 0 ? 'No dice to roll'
     : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn'
-    : gun && getRoundsLeft(gun) < roundsNeeded ? `Only ${getRoundsLeft(gun)} round${getRoundsLeft(gun) === 1 ? '' : 's'} loaded for ${roundsNeeded} shots` : '';
+    : gun && getRoundsLeft(gun) < roundsNeeded ? `Only ${getRoundsLeft(gun)} round${getRoundsLeft(gun) === 1 ? '' : 's'} loaded for ${roundsNeeded} shots` : (locked ?? '');
 
   const difficulty = chosen?.kind === 'ranged' && target ? rangeDifficulty(target.gap, chosen.range) : null;
 
