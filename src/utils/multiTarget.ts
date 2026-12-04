@@ -3,6 +3,7 @@
 import type { Character, Weapon } from '../types/character';
 import { getWeaponProficiency } from './swordData';
 import { burstNote } from './burstFire';
+import { semiTargetNote } from './gunFamiliarity';
 
 /** The multi-target rule: one attack roll against several opponents. The first added target costs 2 attack dice and
  * each one after that costs 1 more. A weapon or ability can make added targets free: the free ones are the first added
@@ -41,13 +42,14 @@ export function singleShotNote(targets: number, freeTargets = 0, ignore = false)
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
 /** Which rule an attack uses on several targets: one shared roll (melee, firearms on full-auto), one roll per target
  * (single-shot ranged weapons, firearms on semi-auto) or a burst (one roll read once per bullet, see utils/burstFire). */
-type RuleOf = { kind: string; automatic?: boolean; burst?: boolean };
+type RuleOf = { kind: string; automatic?: boolean; burst?: boolean; volley?: { familiarity: number; profLevel: number } };
 export const isSingleShot = (o: RuleOf) => o.kind === 'ranged' && !o.automatic && !o.burst;
 /** Attacks whose targets are only the ones picked (melee attackers on it don't count): single shots and bursts. */
 export const rollsPerTarget = (o: RuleOf) => isSingleShot(o) || (o.kind === 'ranged' && !!o.burst);
 /** The note for any attack on several targets, by its rule. */
 export const targetsNote = (o: (RuleOf & { freeTargets?: number }) | null | undefined, targets: number, ignore = false) =>
-  o?.burst ? `A burst fires at one target only (${burstNote()}).`
+  o?.volley ? `${semiTargetNote(targets, o.volley.profLevel, o.volley.familiarity, ignore, o.burst ? 'Burst' : 'Semi-auto')}${o.burst ? `. Each burst goes at one target (${burstNote()})` : ''}`
+    : o?.burst ? `A burst goes at one target (${burstNote()}).`
     : o && isSingleShot(o) ? singleShotNote(targets, o.freeTargets ?? 0, ignore) : multiTargetNote(targets, o?.freeTargets ?? 0, ignore);
 
 /** In words, for the attack card: "-2 dice for 2 targets". */

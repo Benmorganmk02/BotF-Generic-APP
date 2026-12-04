@@ -1143,7 +1143,7 @@ export default function CampaignPage() {
     if (!row || row.playerId !== m.senderId) return;
     updateBattle(nextStep(cur));
   };
-  const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0, kind: o.kind, automatic: o.automatic, burst: o.burst })) : []; };
+  const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0, kind: o.kind, automatic: o.automatic, burst: o.burst, volley: o.volley })) : []; };
   const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); saveLog(); };
 
   // The GM's drawing: the stroke so far, sent on as it grows

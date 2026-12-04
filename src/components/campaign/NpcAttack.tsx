@@ -5,7 +5,7 @@ import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
-import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst } from '../../utils/combat';
+import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, targetsNote, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, semiTargetPenalty, shotTimeUsed } from '../../utils/combat';
 import FireModePicker from '../sheet/FireModePicker';
 import type { CombatExchange } from '../../utils/combat';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS } from '../../types/character';
@@ -51,9 +51,13 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   const attackers = (link?.meleeAttackers(myId) ?? []).filter(id => !targetIds.includes(id));
   // single-shot ranged weapons roll once per target: melee attackers are not shots, so they do not count there
   const singleShot = !!chosen && isSingleShot(chosen);
-  // a burst: one roll, one attack per bullet, all at one target (bullets can't be split across targets)
+  // a burst: one roll, one attack per bullet, all at one target (one burst's bullets can't be split across targets)
   const burst = chosen?.kind === 'ranged' && !!chosen.burst;
-  const perTarget = singleShot || burst;
+  // semi-auto and burst: Familiarity sets the shots (or bursts) this round; each target added takes one shot's time
+  const volley = chosen?.kind === 'ranged' ? chosen.volley ?? null : null;
+  const perTarget = singleShot || burst || !!volley;
+  // how many shots (or bursts) go at each picked target (missing: 1)
+  const [pulls, setPulls] = useState<Record<string, number>>({});
   const engaged = perTarget ? targetIds.length : targetIds.length + attackers.length;
   useEffect(() => { if (targeting && engaged !== opponents) setOpponents(Math.max(1, engaged)); }, [engaged, !!targeting]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -92,20 +96,24 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   const target = picked[0];
   const outOfReach = picked.find(t => !t.inRange);
   // a tap adds a target, or takes it off again: several targets are one attack roll against all of them
-  const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : burst ? [id] : [...targetIds, id] });
+  const pick = (id: string) => link.setTargeting({ attackerId: myId, range: chosen?.range ?? 0, label: chosen?.name, targetIds: targetIds.includes(id) ? targetIds.filter(k => k !== id) : [...targetIds, id] });
   // everyone it counts as fighting: who it attacks now, plus everyone who declared a melee attack on it
   const engagedNow = perTarget ? picked.length : new Set([...picked.map(t => t.token.id), ...link.meleeAttackers(myId)]).size;
   // melee and automatic firearms: one roll against everyone, less the multi-target penalty. Single-shot ranged: one
   // roll per target, each later target at fewer dice and more disadvantage (the first is rolled as normal).
-  const shots = chosen && singleShot ? singleShotRolls(chosen.dice, picked.length, chosen.freeTargets ?? 0, noPenalty) : [];
+  const shots = chosen && singleShot && !volley ? singleShotRolls(chosen.dice, picked.length, chosen.freeTargets ?? 0, noPenalty) : [];
   const penalty = chosen && !perTarget ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
   const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
   const gun = chosen?.gunId ? (c.firearms ?? []).find(g => g.id === chosen.gunId) : undefined;
-  // a burst fires 3 bullets (fewer when the magazine is low), all at the one target
+  // a burst fires 3 bullets (fewer when the magazine is low, for a single burst), all at one target
   const bullets = gun && burst ? burstBullets(getRoundsLeft(gun)) : 0;
-  const roundsNeeded = gun ? (burst ? Math.max(1, bullets) : singleShot ? Math.max(1, picked.length) : 1) : 0;
+  const pullsFor = (id: string) => Math.max(1, pulls[id] ?? 1);
+  const totalPulls = picked.reduce((n, t) => n + pullsFor(t.token.id), 0);
+  const timeUsed = volley ? shotTimeUsed(picked.map(t => pullsFor(t.token.id))) : 0;
+  const volleyDice = (i: number) => Math.max(0, dice - (volley ? semiTargetPenalty(i, volley.profLevel, noPenalty) : 0));
+  const roundsNeeded = gun ? (volley ? (burst ? (totalPulls <= 1 ? Math.max(1, bullets) : totalPulls * 3) : Math.max(1, totalPulls)) : singleShot ? Math.max(1, picked.length) : 1) : 0;
   const noAction = inCombat && actionsLeft <= 0;
-  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : burst && picked.length > 1 ? 'A burst fires at one target: pick just one' : dice <= 0 ? 'No dice to roll'
+  const why = !chosen ? 'Pick an attack' : chosen.blocked ? chosen.blocked : !target ? 'Pick a target' : volley && timeUsed > volley.shots ? `That takes ${timeUsed} ${burst ? 'bursts' : 'shots'}' time; Familiarity ${volley.familiarity} gives ${volley.shots} this round` : dice <= 0 ? 'No dice to roll'
     : outOfReach ? `${link.nameOf(outOfReach.token.id)} is out of reach (${outOfReach.gap} m, reach ${chosen.range} m)` : noAction ? 'No action left this turn'
     : gun && getRoundsLeft(gun) < roundsNeeded ? `Only ${getRoundsLeft(gun)} round${getRoundsLeft(gun) === 1 ? '' : 's'} loaded for ${roundsNeeded} shots` : (locked ?? '');
 
@@ -128,14 +136,33 @@ export default function NpcAttack({ onOpenMagic, locked }: {
         ...(diff !== null ? { difficulty: { base: diff, cover: 'none' as const } } : {}),
       };
     };
-    // a burst: one roll, read once per bullet (each later bullet one level of disadvantage more); each bullet is its own
-    // attack on the target it was sent to, and the target's one defense roll counts against all of them
-    if (burst) {
-      const r = rollBurst(dice, bullets, adv);
+    // semi-auto and burst (the Familiarity rules): every shot (or burst) at a target rolls that target's dice, less 2 per
+    // extra target (less Proficiency); a burst is one roll read once per bullet. One defense roll per target covers all
+    // the shots it takes from this attack.
+    if (volley) {
       const id = newExchangeId();
-      r.bullets.forEach(b => {
-        const name = `${chosen.name} (burst, bullet ${b.bullet} of ${bullets}${b.disLvl ? `, ${b.disLvl === 1 ? 'disadvantage' : 'double disadvantage'}` : ''})`;
-        link.attack({ ...make(target, name, dice, { dice: r.dice, successes: b.successes, threshold: b.threshold }), burst: { id, bullet: b.bullet, of: bullets } });
+      let left = gun ? getRoundsLeft(gun) : Infinity;
+      picked.forEach((t, i) => {
+        const n = volleyDice(i);
+        const pen = dice - n;
+        const count = pullsFor(t.token.id);
+        let k = 0;
+        for (let pull = 1; pull <= count; pull++) {
+          const tag = `${count > 1 ? ` ${pull} of ${count}` : ''}${picked.length > 1 ? `, target ${i + 1}${pen ? ` -${pen} dice` : ''}` : ''}`;
+          if (burst) {
+            const nb = burstBullets(left);
+            left -= nb;
+            const r = rollBurst(n, nb, adv);
+            r.bullets.forEach(b => {
+              const name = `${chosen.name} (burst${tag}, bullet ${b.bullet} of ${nb}${b.disLvl ? `, ${b.disLvl === 1 ? 'disadvantage' : 'double disadvantage'}, -${b.lost} dice` : ''})`;
+              link.attack({ ...make(t, name, n, { dice: r.dice, successes: b.successes, threshold: b.threshold }), burst: { id, bullet: ++k, of: count * nb } });
+            });
+          } else {
+            left -= 1;
+            const r = rollPool(n, adv);
+            link.attack({ ...make(t, `${chosen.name} (semi-auto${tag ? `, shot${tag}` : ''})`, n, r), burst: { id, bullet: ++k, of: count } });
+          }
+        }
       });
       return;
     }
@@ -206,7 +233,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
           {engagedNow > 1 && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
               <span className={penalty || burst || (singleShot && !noPenalty) ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{targetsNote(chosen, engagedNow, noPenalty)}</span>
-{!burst && (
+{(
               <label className="flex items-center gap-1 cursor-pointer text-muted-foreground" title="Tick this when a weapon or ability removes the multi-target penalty">
                 <input type="checkbox" className="h-3 w-3 accent-primary" checked={noPenalty} onChange={e => setNoPenalty(e.target.checked)} />A weapon or ability removes the penalty
               </label>
@@ -217,6 +244,24 @@ export default function NpcAttack({ onOpenMagic, locked }: {
       )}
 
       {gun && <FireModePicker gun={gun} />}
+      {volley && picked.length > 0 && (
+        <div className="space-y-1 text-[11px]" data-volley>
+          <p className={timeUsed > volley.shots ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
+            {burst ? 'Bursts' : 'Shots'} this round: {timeUsed} of {volley.shots} used (Familiarity {volley.familiarity}; turning to another target takes one {burst ? 'burst' : 'shot'}'s time)
+          </p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            {picked.map((t, i) => (
+              <span key={t.token.id} className="flex items-center gap-1 text-foreground">
+                {link.nameOf(t.token.id)}
+                <Button size="sm" variant="outline" className="h-5 w-5 p-0 text-xs" aria-label="Fewer" disabled={pullsFor(t.token.id) <= 1} onClick={() => setPulls(m => ({ ...m, [t.token.id]: pullsFor(t.token.id) - 1 }))}>-</Button>
+                <span className="font-bold">{pullsFor(t.token.id)}</span>
+                <Button size="sm" variant="outline" className="h-5 w-5 p-0 text-xs" aria-label="More" onClick={() => setPulls(m => ({ ...m, [t.token.id]: pullsFor(t.token.id) + 1 }))}>+</Button>
+                <span className="text-muted-foreground">{burst ? 'burst' : 'shot'}{pullsFor(t.token.id) === 1 ? '' : 's'} at {volleyDice(i)}d6</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       {chosen?.kind === 'ranged' && (
         <div className="flex items-center gap-2 flex-wrap text-xs">
           <label className="flex items-center gap-1.5 text-foreground">Difficulty to hit
@@ -248,7 +293,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
           ))}
         </div>
         <Button size="sm" className="h-8 gap-1" disabled={!!why} onClick={roll}>
-          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${burst ? `${bullets}-round burst, ${dice}d6` : singleShot && shots.length > 1 ? shots.map(x => `${x.dice}d6`).join(' / ') : `${dice}d6`})` : ''}
+          <Dices className="h-4 w-4" />Attack{chosen && target ? ` ${picked.length > 1 ? `${picked.length} targets` : link.nameOf(target.token.id)}` : ''}{chosen ? ` (${volley ? `${totalPulls} ${burst ? 'burst' : 'shot'}${totalPulls === 1 ? '' : 's'}${picked.length > 1 ? `, ${picked.map((_, i) => `${volleyDice(i)}d6`).join(' / ')}` : `, ${dice}d6`}` : singleShot && shots.length > 1 ? shots.map(x => `${x.dice}d6`).join(' / ') : `${dice}d6`})` : ''}
         </Button>
         {why && <span className="text-[11px] text-muted-foreground">{why}</span>}
       </div>

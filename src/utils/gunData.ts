@@ -204,6 +204,8 @@ export function gunFireMode(g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode
 export const fireModeLabel = (m: FireMode) => AUTO_MODES.find(x => x.id === m)?.label ?? m;
 /** Full-auto keeps the old automatic rule for now: several targets share one roll (the melee rule). */
 export const gunSharesRoll = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => gunFireMode(g) === 'full';
+/** Semi-auto and burst use the Familiarity rules (shots per round, extra-target dice; see utils/gunFamiliarity). */
+export const gunUsesFamiliarity = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => { const m = gunFireMode(g); return m === 'semi' || m === 'burst'; };
 /** Burst fire: one roll, one attack per bullet (see utils/burstFire). */
 export const gunIsBurst = (g: Pick<Firearm, 'cycling' | 'autoModes' | 'fireMode'>) => gunFireMode(g) === 'burst';
 

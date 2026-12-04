@@ -14,7 +14,8 @@ import {
   getProfDice, calcCostToLevel, getAvailProfPts, getStatChangeCost,
   effAttr, effSkill, MAX_PROF_LEVEL,
 } from '../../utils/mechanics';
-import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, getRoundsLeft, gunSharesRoll, gunIsBurst } from '../../utils/gunData';
+import { getGunProfDef, resolveGunProf, getGunWeaponBonus, getLoadedAmmo, getLoadedRound, ammoDice, getRoundsLeft, gunSharesRoll, gunIsBurst, gunUsesFamiliarity } from '../../utils/gunData';
+import { gunProfLevel, gunFamiliarity, semiMaxTargets } from '../../utils/gunFamiliarity';
 import { burstBullets } from '../../utils/burstFire';
 import StatModifier from './StatModifier';
 import RollButton from '../dice/RollButton';
@@ -264,7 +265,8 @@ function GunProfLink({ prof, profDice }: { prof: Proficiency; profDice: number }
               <span className="text-muted-foreground">Atk: <span className="font-bold text-foreground">{dice}d6</span>{penalty > 0 ? ` (-${penalty})` : ''}</span><InjuryPenaltyNote />
               <RollButton label={`${g.name} Attack (${prof.name})`} diceCount={dice} size="sm" extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} />
             </span>
-            {!gunSharesRoll(g) && !gunIsBurst(g) && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice} /></span>}
+            {!gunSharesRoll(g) && <span className="basis-full empty:hidden"><SingleShotRolls label={`${g.name} Attack (${prof.name})`} baseDice={dice}
+              volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: semiMaxTargets(gunFamiliarity(c, g)) } : undefined} extras={gunIsBurst(g) ? { burst: Math.max(1, burstBullets(getRoundsLeft(g))) } : undefined} /></span>}
           </div>
         );
       })}

@@ -5,7 +5,7 @@ import { burstBullets, burstNote } from '../../utils/burstFire';
 
 /** What each fire mode does, in short (Full-auto is not built yet: it keeps the old one-shared-roll rule). */
 const MODE_HINT: Record<FireMode, string> = {
-  semi: 'One round per attack. Several targets: one roll each (the single-shot rule).',
+  semi: 'Each shot is its own attack and uses one round. Familiarity sets the shots per round; each extra target takes one shot\'s time and -2 dice at it (Proficiency lowers that).',
   burst: '',
   full: 'Not built yet: one round per attack, and several targets share one roll (the old automatic rule).',
 };
@@ -18,7 +18,7 @@ export default function FireModePicker({ gun, compact = false }: { gun: Firearm;
   const mode = gunFireMode(gun);
   if (!mode) return null;
   const set = (m: FireMode) => setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(g => (g.id === gun.id ? { ...g, fireMode: m } : g)) }));
-  const hint = mode === 'burst' ? `${burstNote(Math.max(1, burstBullets(getRoundsLeft(gun))))}. Uses up to 3 rounds, all at one target.` : MODE_HINT[mode];
+  const hint = mode === 'burst' ? `${burstNote(Math.max(1, burstBullets(getRoundsLeft(gun))))}. Uses up to 3 rounds, all at one target. Familiarity sets the bursts per round, like semi-auto shots.` : MODE_HINT[mode];
   return (
     <div className={compact ? 'flex items-center gap-1 flex-wrap' : 'space-y-0.5'}>
       <div className="flex items-center gap-1.5 flex-wrap">

@@ -292,12 +292,12 @@ export default function DiceResultModal() {
             {/* Burst fire: the same dice read once per bullet */}
             {currentRoll.bullets && currentRoll.bullets.length > 0 && (
               <div className="rounded border border-border bg-muted/40 divide-y divide-border/60" data-burst-bullets={currentRoll.bullets.length}>
-                <p className="px-3 py-1.5 text-[11px] text-muted-foreground">Burst: one roll, one attack per bullet. Each later bullet takes one more level of disadvantage.</p>
+                <p className="px-3 py-1.5 text-[11px] text-muted-foreground">Burst: one roll, one attack per bullet. Each later bullet takes one more level of disadvantage and loses dice (the last dice rolled).</p>
                 {currentRoll.bullets.map(b => (
                   <div key={b.bullet} className="flex items-center justify-between gap-2 px-3 py-1.5">
                     <span className="text-xs text-muted-foreground">
                       Bullet {b.bullet} <span className="font-mono">({b.threshold >= 6 ? '6 only' : `${b.threshold}+`})</span>
-                      {b.disLvl > 0 && <span className="text-amber-500 font-semibold"> · {b.disLvl === 1 ? 'disadvantage' : 'double disadvantage'}</span>}
+                      {b.disLvl > 0 && <span className="text-amber-500 font-semibold"> · {b.disLvl === 1 ? 'disadvantage' : 'double disadvantage'}{b.lost ? `, -${b.lost} ${b.lost === 1 ? 'die' : 'dice'}` : ''}</span>}
                     </span>
                     <span className="text-right">
                       <span className="text-lg font-bold text-foreground">{b.successes}</span>

@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
 import FireModePicker from '../sheet/FireModePicker';
+import FamiliarityControl from '../sheet/FamiliarityControl';
+import { gunProfLevel, gunFamiliarity, semiMaxTargets } from '../../utils/gunFamiliarity';
 import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
@@ -10,7 +12,7 @@ import { getProfDice, effAttr } from '../../utils/mechanics';
 import {
   getAmmo, ammoDice, getGunProfDef, resolveGunProf, getGunWeaponBonus, getGunBonusParts, getGunReceiver, describeGun,
   getTierDamage, hitTierLabel, DAMAGE_TIERS, getMagazineSize, getRoundsLeft, ammoKey, getAmmoCount, getLoadedAmmo, getLoadedRound, getLoadOptions, fmtMult, fmtAp,
-  gunSharesRoll, gunIsBurst, type HitTierKey, type Ammo, type AmmoRound,
+  gunSharesRoll, gunIsBurst, gunUsesFamiliarity, type HitTierKey, type Ammo, type AmmoRound,
 } from '../../utils/gunData';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -226,6 +228,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
           </div>
           <BoxTracker current={roundsLeft} max={magSize} onChange={setRounds} filledClass="bg-amber-500" />
           <FireModePicker gun={gun} />
+          <FamiliarityControl gun={gun} />
         </div>
         {(
           <>
@@ -237,9 +240,10 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
               {roundsLeft <= 0 ? <span className="text-[11px] text-destructive">Reload to fire</span> : <RollButton label={`${gun.name} Attack`} diceCount={attackDice} size="sm"
                 extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined, ...(burst ? { burst: burstBullets(roundsLeft) } : {}) }} />}
             </div>
-            {burst && opponents > 1 && roundsLeft > 0 && <p className="text-[11px] text-amber-400">A burst fires at one target only: all its bullets go at the same target.</p>}
-            {!shares && !burst && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
-              extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}
+            {burst && opponents > 1 && roundsLeft > 0 && <p className="text-[11px] text-amber-400">Each burst goes at one target: its bullets can't be split.</p>}
+            {!shares && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
+              volley={gunUsesFamiliarity(gun) ? { profLevel: gunProfLevel(c, gun), maxTargets: semiMaxTargets(gunFamiliarity(c, gun)) } : undefined}
+              extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined, ...(burst ? { burst: burstBullets(roundsLeft) } : {}) }} />}
             <div className="text-[11px] text-muted-foreground font-mono">
               {prof ? `Prof(${profDice}d6${penalty ? `, -${penalty}: ${fit.reason}` : ''})` : `3 + ${mental.toUpperCase()}(${effAttr(c, mental)})`} + Weapon(+{bonus}d6: {bonusText})
             </div>

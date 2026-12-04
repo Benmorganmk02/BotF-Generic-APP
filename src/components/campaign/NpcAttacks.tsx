@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import SingleShotRolls from '../sheet/SingleShotRolls';
 import FireModePicker from '../sheet/FireModePicker';
+import FamiliarityControl from '../sheet/FamiliarityControl';
+import { gunProfLevel, gunFamiliarity, semiMaxTargets } from '../../utils/gunFamiliarity';
 import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
@@ -16,7 +18,7 @@ import {
 import { getWeaponProficiency, getSwordProfDef, getSwordBonusTotals, getSwordBonusDice, getMultiOpponentDice } from '../../utils/swordData';
 import { getBowMultiplier, getBowDie, getCrossbowMultiplier, getCrossbowDie } from '../../utils/rangedData';
 import {
-  getGunAttackDice, getLoadedAmmo, getLoadedRound, getMagazineSize, getRoundsLeft, ammoDice, gunSharesRoll, gunIsBurst,
+  getGunAttackDice, getLoadedAmmo, getLoadedRound, getMagazineSize, getRoundsLeft, ammoDice, gunSharesRoll, gunIsBurst, gunUsesFamiliarity,
 } from '../../utils/gunData';
 import RollButton from '../dice/RollButton';
 import DamageRollButton from '../dice/DamageRollButton';
@@ -166,8 +168,10 @@ function GunRow({ g }: { g: Firearm }) {
         </span>
       ) : <span className="text-[11px] text-destructive font-semibold">empty</span>}
       <FireModePicker gun={g} compact />
-      {!shares && !burst && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
-        extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined }} /></span>}
+      <FamiliarityControl gun={g} compact />
+      {!shares && left > 0 && <span className="basis-full empty:hidden order-last"><SingleShotRolls label={`${g.name} Attack`} sameLabel baseDice={dice}
+        volley={gunUsesFamiliarity(g) ? { profLevel: gunProfLevel(c, g), maxTargets: semiMaxTargets(gunFamiliarity(c, g)) } : undefined}
+        extras={{ hitTierChallenge: challenge, hitTierRound: ammo && round ? { multiplier: round.multiplier, baseInjury: ammo.baseInjury } : undefined, ...(burst ? { burst: burstBullets(left) } : {}) }} /></span>}
       <span className="flex items-center gap-1" title="The target's Challenge to Hit: successes against it decide a graze, flesh wound, solid hit or vital hit">
         <span className="text-[10px] text-muted-foreground">vs</span>
         <Input type="number" min={1} value={challenge} onChange={e => setChallenge(Math.max(1, parseInt(e.target.value) || 1))} className="h-6 w-10 text-xs px-1 text-center" aria-label={`${g.name} challenge to hit`} />
