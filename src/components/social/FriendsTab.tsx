@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getFriendRequests, respondFriendRequest, sendFriendRequest, removeFriend, getFriendCharacters } from '../../lib/api/social';
+import { getFriendRequests, respondFriendRequest, sendFriendRequest, removeFriend, deleteFriendRequest, getFriendCharacters } from '../../lib/api/social';
 import type { GetFriendRequestsOutputType } from '../../lib/api/social';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 type Friend = GetFriendRequestsOutputType['friends'][0];
 type IncomingRequest = GetFriendRequestsOutputType['incoming'][0];
 type SentInvite = GetFriendRequestsOutputType['sentInvites'][0];
+type SentPending = GetFriendRequestsOutputType['sentPending'][0];
 
 const TYPE_COLORS: Record<string, string> = {
   normal: 'bg-primary/20 text-primary border-primary/40',
@@ -74,6 +75,7 @@ export default function FriendsTab() {
   const [friends, setFriends] = useState<Friend[]>([]);
   const [incoming, setIncoming] = useState<IncomingRequest[]>([]);
   const [sentInvites, setSentInvites] = useState<SentInvite[]>([]);
+  const [sentPending, setSentPending] = useState<SentPending[]>([]);
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<Friend | null>(null);
@@ -86,6 +88,7 @@ export default function FriendsTab() {
       setFriends(r.friends);
       setIncoming(r.incoming);
       setSentInvites(r.sentInvites ?? []);
+      setSentPending(r.sentPending ?? []);
     } catch { toast.error('Failed to load friends'); }
     finally { setLoading(false); }
   }, []);
@@ -97,7 +100,7 @@ export default function FriendsTab() {
     setSending(true);
     try {
       const r = await sendFriendRequest({ email: email.trim() });
-      if (r.success) { toast.success(r.message); setEmail(''); }
+      if (r.success) { toast.success(r.message); setEmail(''); load(); }
       else toast.error(r.message);
     } catch (e: any) { toast.error(e.message ?? 'Failed to send request'); }
     finally { setSending(false); }
@@ -105,10 +108,21 @@ export default function FriendsTab() {
 
   const handleRespond = async (requestId: string, accept: boolean) => {
     try {
-      await respondFriendRequest({ requestId, accept });
-      toast.success(accept ? 'Friend request accepted!' : 'Request declined.');
+      // Declining deletes the request outright, so it doesn't linger and the
+      // sender can invite again later.
+      if (accept) await respondFriendRequest({ requestId, accept: true });
+      else await deleteFriendRequest({ requestId });
+      toast.success(accept ? 'Friend request accepted!' : 'Request deleted.');
       load();
     } catch { toast.error('Failed to respond to request'); }
+  };
+
+  const handleCancelSent = async (requestId: string) => {
+    try {
+      await deleteFriendRequest({ requestId });
+      toast.success('Invite deleted.');
+      load();
+    } catch { toast.error('Failed to delete invite'); }
   };
 
   const handleRemove = async () => {
@@ -157,6 +171,7 @@ export default function FriendsTab() {
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" className="h-8 w-8 p-0 border-destructive/50 text-destructive hover:bg-destructive/10"
+                    title="Decline and delete" aria-label="Decline and delete"
                     onClick={() => handleRespond(req.requestId, false)}><X className="h-3.5 w-3.5" /></Button>
                   <Button size="sm" className="h-8 w-8 p-0" onClick={() => handleRespond(req.requestId, true)}><Check className="h-3.5 w-3.5" /></Button>
                 </div>
@@ -166,22 +181,35 @@ export default function FriendsTab() {
         </div>
       )}
 
-      {/* Sent Invites (email-only, user hasn't signed up) */}
-      {sentInvites.length > 0 && (
+      {/* Sent requests: to existing users (waiting to accept) and email-only invites (not signed up) */}
+      {(sentPending.length > 0 || sentInvites.length > 0) && (
         <div className="rounded-xl border border-border bg-card p-4 space-y-3">
           <h3 className="font-semibold text-foreground flex items-center gap-2">
             <UserPlus className="h-4 w-4 text-muted-foreground" />
             Sent Invites
-            <Badge variant="outline" className="text-xs">{sentInvites.length}</Badge>
+            <Badge variant="outline" className="text-xs">{sentPending.length + sentInvites.length}</Badge>
           </h3>
           <div className="space-y-2">
+            {sentPending.map(req => (
+              <div key={req.requestId} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm text-foreground font-medium truncate">{displayName(req.receiver)}</p>
+                  <p className="text-xs text-muted-foreground truncate">{req.receiver.email} · waiting for them to accept</p>
+                </div>
+                <Button size="sm" variant="outline" className="h-8 w-8 p-0 shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10"
+                  title="Delete invite" aria-label="Delete invite"
+                  onClick={() => handleCancelSent(req.requestId)}><X className="h-3.5 w-3.5" /></Button>
+              </div>
+            ))}
             {sentInvites.map(inv => (
-              <div key={inv.requestId} className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-3">
-                <div>
-                  <p className="text-sm text-foreground font-medium">{inv.email}</p>
+              <div key={inv.requestId} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm text-foreground font-medium truncate">{inv.email}</p>
                   <p className="text-xs text-muted-foreground">Hasn't signed up yet</p>
                 </div>
-                <Badge variant="secondary" className="text-xs">Invited</Badge>
+                <Button size="sm" variant="outline" className="h-8 w-8 p-0 shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10"
+                  title="Delete invite" aria-label="Delete invite"
+                  onClick={() => handleCancelSent(inv.requestId)}><X className="h-3.5 w-3.5" /></Button>
               </div>
             ))}
           </div>

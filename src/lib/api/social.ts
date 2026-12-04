@@ -46,6 +46,8 @@ export interface GetFriendRequestsOutputType {
   incoming: { requestId: string; sender: FriendUser }[];
   friends: { requestId: string; friend: FriendUser }[];
   sentInvites: { requestId: string; email: string }[];
+  /** Requests I sent to people who already have an account, still waiting for them to accept. */
+  sentPending: { requestId: string; receiver: FriendUser }[];
 }
 
 export async function getFriendRequests(): Promise<GetFriendRequestsOutputType> {
@@ -65,11 +67,12 @@ export async function getFriendRequests(): Promise<GetFriendRequestsOutputType> 
     );
   }
 
-  const [{ data: pendingIn }, { data: acceptedSent }, { data: acceptedRecv }, { data: myInvites }] = await Promise.all([
+  const [{ data: pendingIn }, { data: acceptedSent }, { data: acceptedRecv }, { data: myInvites }, { data: pendingOut }] = await Promise.all([
     supabase.from('friend_requests').select('*').eq('receiver', user.id).eq('status', 'pending'),
     supabase.from('friend_requests').select('*').eq('sender', user.id).eq('status', 'accepted'),
     supabase.from('friend_requests').select('*').eq('receiver', user.id).eq('status', 'accepted'),
     supabase.from('friend_requests').select('*').eq('sender', user.id).eq('status', 'pending').is('receiver', null),
+    supabase.from('friend_requests').select('*').eq('sender', user.id).eq('status', 'pending').not('receiver', 'is', null),
   ]);
 
   const sentInvites = (myInvites ?? [])
@@ -80,6 +83,7 @@ export async function getFriendRequests(): Promise<GetFriendRequestsOutputType> 
     ...(pendingIn ?? []).map((r) => r.sender),
     ...(acceptedSent ?? []).map((r) => r.receiver!),
     ...(acceptedRecv ?? []).map((r) => r.sender),
+    ...(pendingOut ?? []).map((r) => r.receiver!),
   ];
   const profiles = await fetchProfiles(userIds);
 
@@ -101,7 +105,14 @@ export async function getFriendRequests(): Promise<GetFriendRequestsOutputType> 
     }),
   ].filter(Boolean) as GetFriendRequestsOutputType['friends'];
 
-  return { incoming, friends, sentInvites };
+  const sentPending = (pendingOut ?? [])
+    .map((r) => {
+      const receiver = r.receiver ? profiles.get(r.receiver) : undefined;
+      return receiver ? { requestId: r.id, receiver } : null;
+    })
+    .filter(Boolean) as GetFriendRequestsOutputType['sentPending'];
+
+  return { incoming, friends, sentInvites, sentPending };
 }
 
 export async function sendFriendRequest(input: { email: string }): Promise<{ success: boolean; message: string }> {
@@ -153,10 +164,19 @@ export async function respondFriendRequest(input: { requestId: string; accept: b
   return { success: true };
 }
 
-export async function removeFriend(input: { requestId: string }): Promise<{ success: boolean }> {
+/**
+ * Deletes a friend request row. Used to remove a friend, cancel a request or
+ * invite I sent, or delete (decline) one I received. The row-level security
+ * policy already lets either the sender or the receiver delete it.
+ */
+export async function deleteFriendRequest(input: { requestId: string }): Promise<{ success: boolean }> {
   const { error } = await supabase.from('friend_requests').delete().eq('id', input.requestId);
   if (error) throw error;
   return { success: true };
+}
+
+export async function removeFriend(input: { requestId: string }): Promise<{ success: boolean }> {
+  return deleteFriendRequest(input);
 }
 
 export async function getFriendCharacters(input: { friendId: string }): Promise<{
