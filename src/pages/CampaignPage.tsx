@@ -1321,6 +1321,9 @@ export default function CampaignPage() {
   // a running turn order holds the controls; without one, the panel under it does
   // (from the start of combat, before initiative is rolled, so turn order and controls are one section)
   const turnsRun = !!(battle?.active && battle.combat !== false && controllable.length > 0);
+  // declared before threatsTo, which runs while drawing the page (using them earlier crashed the campaign page)
+  const viewer = user?.id ?? '';
+  const nameOf = (id: string) => { const t = battle?.tokens.find(k => k.id === id); return t ? tokenName(t, viewer, isGM) : ''; };
   /** Who is coming at a character now: the acting character, if it declared this one as a target, and anyone whose
    * attack on it is waiting for its defense. */
   function threatsTo(id: string): string[] {
@@ -1348,7 +1351,6 @@ export default function CampaignPage() {
   }) : [];
 
   // Magic on the map: what the aimed spell covers and hits, and the spells just cast
-  const viewer = user?.id ?? '';
   const mapOpen = !!battle?.active;
   const aimArea = mapOpen && aiming ? battleSpellArea(battle!, aiming.casterId, aiming.shape, aim, hops) : null;
   const spellDraws: SpellDraw[] = [];
@@ -1359,7 +1361,6 @@ export default function CampaignPage() {
     }
     if (aiming && aimArea) spellDraws.push({ key: `aim-${aiming.casterId}`, shape: aiming.shape, area: aimArea, aim, color: spellColor(aiming.shape) });
   }
-  const nameOf = (id: string) => { const t = battle?.tokens.find(k => k.id === id); return t ? tokenName(t, viewer, isGM) : ''; };
   const aimSides = aiming && battle ? spellTokens(battle, aiming.casterId) : null;
   const spellHits = aimArea && aimSides ? {
     enemies: aimSides.tokens.filter(t => t.kind === 'enemy' && aimArea.hitIds.has(t.id)).map(t => nameOf(t.id)),
