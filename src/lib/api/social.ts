@@ -52,20 +52,12 @@ export interface GetFriendRequestsOutputType {
 
 export async function getFriendRequests(): Promise<GetFriendRequestsOutputType> {
   const user = await requireUser();
-  const myEmail = (user.email ?? '').toLowerCase();
 
-  // Auto-link any email-only invites that match my email
-  const { data: pendingForMe } = await supabase
-    .from('friend_requests')
-    .select('*')
-    .eq('receiver_email', myEmail)
-    .eq('status', 'pending')
-    .is('receiver', null);
-  if (pendingForMe && pendingForMe.length > 0) {
-    await Promise.all(
-      pendingForMe.map((r) => supabase.from('friend_requests').update({ receiver: user.id, receiver_email: null }).eq('id', r.id)),
-    );
-  }
+  // Link any email-only invites sent to my email before I signed up. This runs
+  // in the database (link_my_friend_invites, see supabase/friend-invite-linking.sql) because
+  // the row-level security rules hide those rows from me until they're linked.
+  // If that SQL hasn't been run yet, the call just fails quietly.
+  await supabase.rpc('link_my_friend_invites');
 
   const [{ data: pendingIn }, { data: acceptedSent }, { data: acceptedRecv }, { data: myInvites }, { data: pendingOut }] = await Promise.all([
     supabase.from('friend_requests').select('*').eq('receiver', user.id).eq('status', 'pending'),
