@@ -211,7 +211,8 @@ function DeclareForm({ name, tokens, nameOf, attacks, attackers, plan, onClearPl
   // melee attackers declared against this character count as targets too; its attack only hits the ones picked
   // single-shot ranged weapons and bursts only hit who is picked, so melee attackers don't count there
   const engaged = chosen && rollsPerTarget(chosen) ? targets.length : new Set([...targets, ...attackers]).size;
-  const toggle = (id: string) => setTargets(l => (l.includes(id) ? l.filter(k => k !== id) : [...l, id]));
+  // a burst fires at one target only, so picking another replaces it
+  const toggle = (id: string) => setTargets(l => (l.includes(id) ? l.filter(k => k !== id) : kind === 'attack' && chosen?.burst ? [id] : [...l, id]));
   const submit = () => onDeclare({
     kind, attack: kind === 'attack' ? chosen?.key : undefined, attackName: kind === 'attack' ? chosen?.name : undefined,
     targets: aims ? targets : [], note: note.trim().slice(0, MAX_NOTE), at: Date.now(),

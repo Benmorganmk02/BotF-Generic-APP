@@ -18,7 +18,7 @@ export default function FireModePicker({ gun, compact = false }: { gun: Firearm;
   const mode = gunFireMode(gun);
   if (!mode) return null;
   const set = (m: FireMode) => setCharacter(p => ({ ...p, firearms: (p.firearms ?? []).map(g => (g.id === gun.id ? { ...g, fireMode: m } : g)) }));
-  const hint = mode === 'burst' ? `${burstNote(Math.max(1, burstBullets(getRoundsLeft(gun))))}. Uses up to 3 rounds.` : MODE_HINT[mode];
+  const hint = mode === 'burst' ? `${burstNote(Math.max(1, burstBullets(getRoundsLeft(gun))))}. Uses up to 3 rounds, all at one target.` : MODE_HINT[mode];
   return (
     <div className={compact ? 'flex items-center gap-1 flex-wrap' : 'space-y-0.5'}>
       <div className="flex items-center gap-1.5 flex-wrap">

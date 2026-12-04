@@ -18,7 +18,7 @@ import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyAr
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
 export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, rollsPerTarget, targetsNote } from './multiTarget';
-export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst, defaultBulletTargets } from './burstFire';
+export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst } from './burstFire';
 
 /** Dodging and resisting spells are built but switched off for now (open combat: melee is an opposed melee roll, and
  * spells land). Turn them on here. */

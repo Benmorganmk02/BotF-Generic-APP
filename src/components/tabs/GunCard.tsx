@@ -237,7 +237,7 @@ export default function GunCard({ gun, onEdit, onDelete, onCopy, onMoveUp, onMov
               {roundsLeft <= 0 ? <span className="text-[11px] text-destructive">Reload to fire</span> : <RollButton label={`${gun.name} Attack`} diceCount={attackDice} size="sm"
                 extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined, ...(burst ? { burst: burstBullets(roundsLeft) } : {}) }} />}
             </div>
-            {burst && opponents > 1 && roundsLeft > 0 && <p className="text-[11px] text-amber-400">Burst on {opponents} targets: send each bullet to any target (no extra penalty; the later bullets already have their disadvantage).</p>}
+            {burst && opponents > 1 && roundsLeft > 0 && <p className="text-[11px] text-amber-400">A burst fires at one target only: all its bullets go at the same target.</p>}
             {!shares && !burst && roundsLeft > 0 && <SingleShotRolls label={`${gun.name} Attack`} sameLabel baseDice={attackDice}
               extras={{ hitTierChallenge: challenge, hitTierRound: loaded && round ? { multiplier: round.multiplier, baseInjury: loaded.baseInjury } : undefined }} />}
             <div className="text-[11px] text-muted-foreground font-mono">

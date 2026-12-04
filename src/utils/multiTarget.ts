@@ -47,7 +47,7 @@ export const isSingleShot = (o: RuleOf) => o.kind === 'ranged' && !o.automatic &
 export const rollsPerTarget = (o: RuleOf) => isSingleShot(o) || (o.kind === 'ranged' && !!o.burst);
 /** The note for any attack on several targets, by its rule. */
 export const targetsNote = (o: (RuleOf & { freeTargets?: number }) | null | undefined, targets: number, ignore = false) =>
-  o?.burst ? `${targets} targets: ${burstNote()}. Each bullet goes to one target; no extra penalty for splitting.`
+  o?.burst ? `A burst fires at one target only (${burstNote()}).`
     : o && isSingleShot(o) ? singleShotNote(targets, o.freeTargets ?? 0, ignore) : multiTargetNote(targets, o?.freeTargets ?? 0, ignore);
 
 /** In words, for the attack card: "-2 dice for 2 targets". */

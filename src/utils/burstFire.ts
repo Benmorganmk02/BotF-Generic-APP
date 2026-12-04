@@ -5,10 +5,9 @@
  * The 1st bullet is read as normal, the 2nd with disadvantage (one level: 5+), the 3rd with double disadvantage (two
  * levels: 6 only). Advantage or disadvantage chosen for the roll shifts every bullet the same way.
  *
- * First guesses (to confirm): each bullet is its own hit, so it checks armor and rolls damage on its own; a burst uses
- * 3 rounds, and with fewer loaded it fires only as many bullets as there are rounds; the bullets can be split across
- * targets (each bullet goes to one target) with no multi-target penalty on top, since the later bullets already carry
- * their disadvantage; the target makes one defense roll against the whole burst. */
+ * Confirmed by Amdrick (2026-12-04): each bullet is its own hit, so it checks armor and rolls damage on its own; a burst
+ * uses 3 rounds, and with fewer loaded it fires only as many bullets as there are rounds; a burst fires at ONE target
+ * (its bullets can't be split across targets); the target makes one defense roll against the whole burst. */
 import { computeEffectiveThreshold, type Advantage } from './diceThreshold';
 
 export const BURST_ROUNDS = 3;
@@ -51,8 +50,3 @@ export function burstNote(bullets = BURST_ROUNDS): string {
   });
   return `${bullets < BURST_ROUNDS ? `${bullets}-round burst (only ${bullets} loaded)` : `${BURST_ROUNDS}-round burst`}, one roll: ${parts.join(', ')}`;
 }
-
-/** Which target each bullet goes to when several are picked: in the order they were picked, going round again (first
- * guess; each bullet can be moved to another target). */
-export const defaultBulletTargets = (targets: string[], bullets: number): string[] =>
-  targets.length ? Array.from({ length: bullets }, (_, i) => targets[i % targets.length]) : [];
