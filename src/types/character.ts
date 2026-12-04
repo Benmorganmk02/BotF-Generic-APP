@@ -236,7 +236,7 @@ export interface Character {
   turnStats?: { total: number; session: number };
   /** Ammo in the inventory, rounds per cartridge:round type key (see ammoKey in gunData.ts). Reload on a gun draws from it. */
   ammoStock?: Record<string, number>;
-  /** Weapon Familiarity per chambering (a cartridge id such as '9mm'): how fast the character shoots guns built for it,
+  /** Weapon Familiarity per action type (semi, full, lever, pump, bolt, single): how fast the character shoots with it,
    * 0 to 5, set by the GM (see utils/gunFamiliarity). Missing = 0. */
   gunFamiliarity?: Record<string, number>;
   /** Money carried: Krönur, Algeir and Skøl (any character; created the first time it is used). */
