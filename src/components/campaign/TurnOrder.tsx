@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'luc
 
 /** The turn order of the running combat. Each round: everyone declares, lowest initiative first, then everyone acts,
  * highest initiative first. The GM rolls initiative and moves it on; everyone sees whose step it is. */
-export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn }: {
+export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn, controls, shownId, onShow, card }: {
   battle: BattleState; isGM: boolean;
   /** Token ids this screen runs (the GM's NPCs, or a player's own characters): highlighted as "you". */
   mine: ReadonlySet<string>;
@@ -29,6 +29,12 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   onMoveNow: (charId: string, x: number, y: number) => void;
   /** Ends the acting character's turn (after the last one, the next round starts). */
   onEndTurn: (charId: string) => void;
+  /** The characters this screen runs (the GM's NPCs, a player's own), whose controls show here during the turn order. */
+  controls?: { id: string; name: string }[];
+  /** Whose controls are showing, and picking another one (on its step it is picked by itself). */
+  shownId?: string; onShow?: (id: string) => void;
+  /** The shown character's controls (its card: health, attacks, magic, turn tracker). */
+  card?: React.ReactNode;
 }) {
   const t = battle.turns;
   const missing = missingInitiative(battle);
@@ -101,7 +107,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                 aria-current={cur ? 'step' : undefined}>
                 <span className="w-4 text-right text-muted-foreground tabular-nums shrink-0">{i + 1}</span>
                 <span className={`flex-1 min-w-0 truncate ${cur ? 'font-semibold text-foreground' : 'text-foreground'}`}>
-                  {nameOf(k.id)}{you && <span className="text-primary font-normal"> (you)</span>}
+                  {you && onShow ? <button className={`underline-offset-2 hover:underline ${shownId === k.id ? 'text-primary' : ''}`} onClick={() => onShow(k.id)} title="Show its controls below">{nameOf(k.id)}</button> : nameOf(k.id)}{you && <span className="text-primary font-normal"> (you)</span>}
                   {cur && <span className="text-muted-foreground font-normal"> · {t.phase === 'declare' ? 'declaring' : 'acting'}</span>}
                   {t.phase === 'move' && <span className={`font-normal ${movementLeft(k) ? 'text-sky-400' : 'text-muted-foreground'}`}> · {movementLeft(k)} / {WALK_SPEED} m left</span>}
                 </span>
@@ -154,6 +160,34 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
       {t && order.length > 0 && missing.length > 0 && (
         <p className="text-[11px] text-muted-foreground">Not in the order yet: {missing.map(k => nameOf(k.id)).join(', ')}.</p>
       )}
+      {/* Everything a character does happens here: on its step its controls open by themselves; at other times they
+          are for reactions (a defense, a Shield spell) */}
+      {card && controls && controls.length > 0 && (() => {
+        const shown = controls.find(c => c.id === shownId);
+        const acting = !!(t?.phase === 'act' && shown && current?.id === shown.id);
+        const declaring = !!(t?.phase === 'declare' && shown && current?.id === shown.id);
+        return (
+          <div className="space-y-2 pt-2 border-t border-border">
+            <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Whose controls to show">
+              <span className="text-[11px] text-muted-foreground">{isGM ? 'NPC controls:' : 'Your controls:'}</span>
+              {controls.map(c => (
+                <Button key={c.id} size="sm" variant={c.id === shownId ? 'default' : 'outline'} aria-pressed={c.id === shownId}
+                  className={`h-6 text-[11px] px-2 max-w-[12rem] ${isGM && c.id === shownId ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => onShow?.(c.id)}>
+                  <span className="truncate">{c.name}</span>{current?.id === c.id && <span className="ml-1 opacity-80">· {t?.phase === 'declare' ? 'declaring' : t?.phase === 'act' ? 'acting' : ''}</span>}
+                </Button>
+              ))}
+            </div>
+            {shown && (
+              <p className="text-[11px] text-muted-foreground">
+                {acting ? (decl[shown.id] ? `${shown.name}'s turn to act. Declared: ${describe(decl[shown.id])}. Follow it through below (the declared attack is picked for you), or change it: use any tab. Then End turn above.` : `${shown.name}'s turn to act. Nothing was declared: do what you like below, then End turn above.`)
+                  : declaring ? `${shown.name} is declaring (above). Its controls are below.`
+                  : `Not ${shown.name}'s step: use these for reactions (a defense roll, a Shield spell) or to check its sheet.`}
+              </p>
+            )}
+            {card}
+          </div>
+        );
+      })()}
     </div>
   );
 }

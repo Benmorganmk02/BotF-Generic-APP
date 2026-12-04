@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { useAuth } from '../hooks/useAuth';
 import {
   getCampaignCharacters, getFriendRequests, addCharacterToCampaign,
@@ -1219,7 +1220,7 @@ export default function CampaignPage() {
     try {
       await setCampaignCharacterNpc({ campaignCharacterId: char.id, isNpc });
       setData(d => d ? { ...d, characters: d.characters.map(c => c.id === char.id ? { ...c, isNpc } : c) } : d);
-      toast.success(isNpc ? `"${char.name}" is now an NPC. Pick it in Active NPC at the top.` : `"${char.name}" is no longer marked as an NPC.`);
+      toast.success(isNpc ? `"${char.name}" is now an NPC. Pick it under NPC controls (in the turn order during combat).` : `"${char.name}" is no longer marked as an NPC.`);
     } catch (e: any) { toast.error(e.message ?? 'Failed to change the NPC mark'); }
   };
 
@@ -1248,6 +1249,8 @@ export default function CampaignPage() {
     }
     firstRound.current = turnRound;
   }, [turnRound]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the one element every character card renders into, moved between the turn order and the panel
+  const [cardHost] = useState(() => document.createElement('div'));
   const turnFocus = useRef<(id: string) => void>(() => {});
   const turnStep = battle?.turns && battle.combat !== false ? `${battle.turns.round}:${battle.turns.phase}:${battle.turns.currentId ?? ''}` : '';
   useEffect(() => { if (turnStep && battle?.turns?.currentId) turnFocus.current(battle.turns.currentId); }, [turnStep]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1278,7 +1281,7 @@ export default function CampaignPage() {
       if (aimingRef.current && aimingRef.current.casterId !== id) { aimingRef.current = null; setAimingState(null); }
     }
     setActiveCharId(id);
-    if (scroll) requestAnimationFrame(() => activePanel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (scroll) requestAnimationFrame(() => (cardHost.parentElement ?? activePanel.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   turnFocus.current = id => {
     const c = controllable.find(k => k.id === id);
@@ -1298,6 +1301,8 @@ export default function CampaignPage() {
     return out;
   };
   const mineIds = new Set(controllable.map(c => c.id));
+  // a running turn order holds the controls; without one, the panel under it does
+  const turnsRun = !!(battle?.active && battle.combat !== false && battle.turns && controllable.length > 0);
   // planned moves on the map: this screen's own plans, and every declared move this round
   const mapPlans = battle?.turns && battle.combat !== false ? battle.tokens.flatMap(t => {
     const p = planned[t.id] ?? battle.turns!.decl?.[t.id]?.move;
@@ -1441,26 +1446,28 @@ export default function CampaignPage() {
               applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
         )}
 
-        {/* The turn order of the running combat: declare lowest first, act highest first */}
+        {/* The turn order of the running combat: declare lowest first, act highest first. While it runs, every
+            character's controls live in it (on its step they open by themselves; at other times, for reactions). */}
         {battle?.active && battle.combat !== false && (
           <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
-            planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn} />
+            planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn}
+            controls={turnsRun ? controllable.map(c => ({ id: c.id, name: c.name })) : undefined} shownId={activeChar?.id} onShow={id => selectActive(id)}
+            card={turnsRun ? <CardSlot host={cardHost} /> : undefined} />
         )}
 
-        {/* The active character: one set of controls (health, stamina, mana, turns, attacks) for the character picked
-            here. The GM picks among the NPCs, a player among their own characters. Every other controllable character
-            stays loaded out of sight, so it still saves and still takes hits on the map. */}
-        {controllable.length > 0 && (
+        {/* Without a turn order: one set of controls (health, stamina, mana, turns, attacks) for the character picked
+            here. The GM picks among the NPCs, a player among their own characters. */}
+        {controllable.length > 0 && !turnsRun && (
           <div className="space-y-2 scroll-mt-2" ref={activePanel}>
             <div className="flex items-center gap-2">
               {isGM ? <Crown className="h-4 w-4 text-amber-400 shrink-0" /> : <UserCheck className="h-4 w-4 text-primary shrink-0" />}
-              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">{isGM ? 'Active NPC' : 'Active character'}</h2>
+              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">{isGM ? 'NPC controls' : 'Your character'}</h2>
               <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
               <div className="flex-1 h-px bg-border" />
             </div>
             <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
             {controllable.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={isGM ? 'Choose the active NPC' : 'Choose the active character'}>
+              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={isGM ? 'Choose the NPC to control' : 'Choose your character'}>
                 {controllable.map(c => (
                   <Button key={c.id} size="sm" variant={c.id === activeChar?.id ? 'default' : 'outline'} aria-pressed={c.id === activeChar?.id}
                     className={`h-7 text-xs max-w-[12rem] ${isGM && c.id === activeChar?.id ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => selectActive(c.id)}>
@@ -1469,13 +1476,18 @@ export default function CampaignPage() {
                 ))}
               </div>
             )}
-            {controllable.map(c => (
-              <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} endSignal={battle && battle.combat === false && battle.startedAt ? battle.startedAt : undefined} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
-                onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
-                collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
-            ))}
+            <CardSlot host={cardHost} />
           </div>
         )}
+        {/* Every controllable character's card stays loaded (one place in the page, moved between the turn order and the
+            panel above without starting over), so it keeps saving and still takes hits on the map; only the shown one is visible */}
+        {createPortal(<>
+          {controllable.map(c => (
+            <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} endSignal={battle && battle.combat === false && battle.startedAt ? battle.startedAt : undefined} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
+              onOpenSheet={() => navigate(`/campaign/${campaignId}/character/${c.id}`)} onDuplicate={isGM ? () => setDupTarget(c) : undefined}
+              collapsed={!!collapsedNpcs[c.id]} onToggleCollapsed={() => setCollapsedNpcs(m => ({ ...m, [c.id]: !m[c.id] }))} />
+          ))}
+        </>, cardHost)}
 
         {!data?.characters.length ? (
           <div className="text-center py-20 space-y-3 text-muted-foreground">
@@ -1666,7 +1678,7 @@ function CharacterCard({ char, isGM, onOpen, onRemove, onAssign, onVisibility, o
         {isGM && char.canEdit && (
           <div className="flex items-center gap-2 pt-1" onClick={e => e.stopPropagation()}>
             <Switch checked={char.characterType === 'gm' || char.isNpc} disabled={char.characterType === 'gm'} onCheckedChange={onNpc}
-              aria-label="NPC" title={char.characterType === 'gm' ? 'GM/NPC characters are always NPCs' : 'Run this character as an NPC: the GM controls it, it can be picked as the Active NPC, and on the map it is an NPC token'} />
+              aria-label="NPC" title={char.characterType === 'gm' ? 'GM/NPC characters are always NPCs' : 'Run this character as an NPC: the GM controls it, it shows under NPC controls, and on the map it is an NPC token'} />
             <span className="text-xs text-muted-foreground">NPC{char.characterType === 'gm' ? ' (by type)' : ''}</span>
             <Button size="sm" variant="ghost" className="h-6 px-2 text-xs gap-1 ml-auto" onClick={onDuplicate} title="Make copies of this character to track several">
               <Copy className="h-3 w-3" />Copies
@@ -1679,7 +1691,7 @@ function CharacterCard({ char, isGM, onOpen, onRemove, onAssign, onVisibility, o
           <div className="flex items-center gap-2 pt-1" onClick={e => e.stopPropagation()}>
             <Button size="sm" variant={isActive ? 'default' : 'outline'} className="h-7 text-xs gap-1 flex-1" onClick={onMakeActive} disabled={isActive}
               title="Run this character from the controls at the top of the page">
-              <UserCheck className="h-3 w-3" />{isActive ? (isGM ? 'Active NPC' : 'Active character') : 'Make active'}
+              <UserCheck className="h-3 w-3" />{isActive ? 'Controls shown' : 'Show controls'}
             </Button>
           </div>
         )}
@@ -1722,4 +1734,11 @@ function PartyCard({ char, onOpen }: { char: VisibleCampaignCharacter; onOpen: (
       </div>
     </div>
   );
+}
+
+/** Where the character cards show: it holds the shared card element while it is on the page. */
+function CardSlot({ host }: { host: HTMLElement }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = ref.current; if (el && host.parentNode !== el) el.appendChild(host); });
+  return <div ref={ref} className="space-y-2" />;
 }
