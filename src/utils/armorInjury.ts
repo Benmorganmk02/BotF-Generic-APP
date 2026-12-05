@@ -127,7 +127,7 @@ export const INJURY_LEVELS: Record<Exclude<InjuryLevel, 'none'>, InjuryLevelInfo
   minor: { level: 'minor', label: 'Minor Injury', minSuccesses: 5, diceLoss: 2, description: '−2 dice to attacks' },
   maiming: { level: 'maiming', label: 'Maiming', minSuccesses: 6, diceLoss: 3, description: '−3 dice to attacks; loses use of the limb (if a limb was hit)' },
   dismembered: { level: 'dismembered', label: 'Dismemberment', minSuccesses: 7, diceLoss: 4, description: 'Limb is dismembered (if a limb) -- instant kill if the Head' },
-  dead: { level: 'dead', label: 'Instant Kill', minSuccesses: 8, diceLoss: 99, description: 'Character is dead' },
+  dead: { level: 'dead', label: 'Instant Kill', minSuccesses: 8, diceLoss: 99, description: 'Health drops straight to 0' },
 };
 
 /** Successes-through-armor -> base injury level, before the Head exception. */
@@ -149,6 +149,20 @@ export function resolveInjuryLevel(location: InjuryLocation, successesThrough: n
   if (base === 'dismembered' && location === 'head') return 'dead';
   return base;
 }
+
+/** Adds one landed injury to a character, the single rule every place that records an injury uses (sheet Injuries
+ * tab, NPC cards, battle map). An Instant Kill is not just a label: it takes the character's health straight to 0. */
+export function addInjuryTo<T extends { injuries?: unknown; hitPoints: { current: number; max: number } }>(
+  c: T, location: InjuryLocation, level: InjuryLevel,
+): T {
+  if (level === 'none') return c;
+  const normalized = Object.fromEntries(INJURY_LOCATIONS_INTERNAL.map(l => [l, getInjuries(c.injuries, l)])) as Record<InjuryLocation, Exclude<InjuryLevel, 'none'>[]>;
+  const next = { ...c, injuries: { ...normalized, [location]: [...normalized[location], level] } } as T;
+  return isInstantKill(level) ? { ...next, hitPoints: { ...next.hitPoints, current: 0 } } : next;
+}
+
+/** True for the Instant Kill injury level. */
+export const isInstantKill = (level: InjuryLevel) => level === 'dead';
 
 export function isWorseInjury(a: InjuryLevel, b: InjuryLevel): boolean {
   return INJURY_LEVEL_ORDER.indexOf(a) > INJURY_LEVEL_ORDER.indexOf(b);

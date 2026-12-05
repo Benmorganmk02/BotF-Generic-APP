@@ -5,7 +5,7 @@ import {
 } from '../../types/character';
 import {
   resolveHitVsArmor, isLimb, getInjuries,
-  getTotalInjuryDiceLoss, INJURY_LEVELS, HitResolution, applyArmorDegrade, ARMOR_SLOTS_FOR_LOCATION,
+  getTotalInjuryDiceLoss, INJURY_LEVELS, HitResolution, applyArmorDegrade, ARMOR_SLOTS_FOR_LOCATION, addInjuryTo,
 } from '../../utils/armorInjury';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -37,10 +37,7 @@ export default function InjuriesPanel() {
   // gets normalized to the real (array-per-location) shape on the first
   // edit instead of accumulating a stale hybrid of old and new keys.
   const addInjury = (location: InjuryLocation, level: Exclude<InjuryLevel, 'none'>) => {
-    setCharacter(p => {
-      const normalized = Object.fromEntries(INJURY_LOCATIONS.map(loc => [loc, getInjuries(p.injuries, loc)])) as Record<InjuryLocation, Exclude<InjuryLevel, 'none'>[]>;
-      return { ...p, injuries: { ...normalized, [location]: [...normalized[location], level] } };
-    });
+    setCharacter(p => addInjuryTo(p, location, level));
   };
   const removeInjury = (location: InjuryLocation, index: number) => {
     setCharacter(p => {
@@ -66,10 +63,7 @@ export default function InjuriesPanel() {
       if (result.armorDegradeTarget) {
         next = { ...next, armor: applyArmorDegrade(next, result.armorDegradeTarget) };
       }
-      if (result.injuryLevel !== 'none') {
-        const normalized = Object.fromEntries(INJURY_LOCATIONS.map(loc => [loc, getInjuries(next.injuries, loc)])) as Record<InjuryLocation, Exclude<InjuryLevel, 'none'>[]>;
-        next = { ...next, injuries: { ...normalized, [calcLocation]: [...normalized[calcLocation], result.injuryLevel] } };
-      }
+      next = addInjuryTo(next, calcLocation, result.injuryLevel);
       return next;
     });
     setResult(null);

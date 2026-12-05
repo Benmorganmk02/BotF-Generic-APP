@@ -9,7 +9,7 @@ import { MAGIC_SCHOOLS } from '../../utils/magicTrees';
 import { ABILITY_TREES, describeUse } from '../../utils/abilityTrees';
 import type { AbilityUse } from '../../utils/abilityTrees';
 import {
-  INJURY_LEVELS, getArmorForLocation, getInjuries, getTotalInjuryDiceLoss, resolveHitVsArmor, applyArmorDegrade,
+  INJURY_LEVELS, getArmorForLocation, getInjuries, getTotalInjuryDiceLoss, resolveHitVsArmor, applyArmorDegrade, addInjuryTo,
 } from '../../utils/armorInjury';
 import { INJURY_LOCATIONS, INJURY_LOCATION_LABELS, ATTRIBUTE_INFO, SKILL_LABELS } from '../../types/character';
 import type { AttributeKey } from '../../types/character';
@@ -215,7 +215,7 @@ export function NpcArmor() {
   // Rebuilt from INJURY_LOCATIONS on every write, like the sheet's injuries panel
   const normalized = (inj: unknown) => Object.fromEntries(INJURY_LOCATIONS.map(l => [l, getInjuries(inj, l)])) as Record<InjuryLocation, RealLevel[]>;
   const addInjury = (l: InjuryLocation, level: RealLevel) =>
-    setCharacter(p => { const n = normalized(p.injuries); return { ...p, injuries: { ...n, [l]: [...n[l], level] } }; });
+    setCharacter(p => addInjuryTo(p, l, level));
   const removeInjury = (l: InjuryLocation, i: number) =>
     setCharacter(p => { const n = normalized(p.injuries); return { ...p, injuries: { ...n, [l]: n[l].filter((_, k) => k !== i) } }; });
 
@@ -225,11 +225,11 @@ export function NpcArmor() {
     setCharacter(p => {
       let next = p;
       if (res.armorDegradeTarget) next = { ...next, armor: applyArmorDegrade(next, res.armorDegradeTarget) };
-      if (res.injuryLevel !== 'none') { const n = normalized(next.injuries); next = { ...next, injuries: { ...n, [loc]: [...n[loc], res.injuryLevel as RealLevel] } }; }
+      next = addInjuryTo(next, loc, res.injuryLevel);
       return next;
     });
     toast(`${INJURY_LOCATION_LABELS[loc]}: armor ${res.armorValue}`, {
-      description: `${res.absorbed ? 'Fully absorbed.' : `${res.successesThrough} through: ${res.injuryLevel === 'none' ? 'no injury' : INJURY_LEVELS[res.injuryLevel as RealLevel].label}.`}${res.armorDegradeTarget ? ' Armor worn down.' : ''}`,
+      description: `${res.absorbed ? 'Fully absorbed.' : `${res.successesThrough} through: ${res.injuryLevel === 'none' ? 'no injury' : INJURY_LEVELS[res.injuryLevel as RealLevel].label}.`}${res.injuryLevel === 'dead' ? ' Health set to 0.' : ''}${res.armorDegradeTarget ? ' Armor worn down.' : ''}`,
     });
     setSucc('');
   };

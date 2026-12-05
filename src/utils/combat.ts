@@ -14,7 +14,7 @@ import { getGunAttackDice, getLoadedAmmo, getLoadedRound, getRoundsLeft, getHitT
 import type { HitTierKey } from './gunData';
 import { computeEffectiveThreshold } from '../context/DiceRollContext';
 import type { Advantage } from '../context/DiceRollContext';
-import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS } from './armorInjury';
+import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyArmorDegrade, findArmorDegradeTarget, getArmorForLocation, ARMOR_SLOTS_FOR_LOCATION, INJURY_LEVELS, addInjuryTo, isInstantKill } from './armorInjury';
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
 import { gunVolley, gunFamiliarity, gunProfLevel } from './gunFamiliarity';
@@ -402,16 +402,18 @@ export function applyHit(c: Character, ex: CombatExchange): { character: Charact
     const wear = piercing ? null : res.armorDegradeTarget ?? (ex.outcome.net > 0 && res.armorValue > 0 ? findArmorDegradeTarget(next, ARMOR_SLOTS_FOR_LOCATION[loc], false) : null);
     if (wear) next = { ...next, armor: applyArmorDegrade(next, wear) };
     if (res.injuryLevel !== 'none') {
-      const inj = (next.injuries ?? {}) as Record<string, unknown>;
-      const list = Array.isArray(inj[loc]) ? (inj[loc] as string[]) : [];
-      next = { ...next, injuries: { ...(next.injuries as object), [loc]: [...list, res.injuryLevel] } as Character['injuries'] };
-      parts.push(INJURY_LEVELS[res.injuryLevel as Exclude<typeof res.injuryLevel, 'none'>].label);
+      next = addInjuryTo(next, loc, res.injuryLevel);
+      if (isInstantKill(res.injuryLevel)) {
+        parts[0] = `Instant Kill: health ${before} → 0`;
+      } else {
+        parts.push(INJURY_LEVELS[res.injuryLevel as Exclude<typeof res.injuryLevel, 'none'>].label);
+      }
     } else if (res.armorValue > 0) {
       parts.push(res.absorbed ? `armor ${res.armorValue} stopped any injury` : 'no injury');
     }
     if (wear) parts.push('armor worn down');
   }
-  if (hp === 0) parts.push('down to 0 health');
+  if (next.hitPoints.current === 0 && !parts[0].startsWith('Instant Kill')) parts.push('down to 0 health');
   return { character: next, note: parts.join(', ') };
 }
 
