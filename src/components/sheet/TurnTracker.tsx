@@ -40,7 +40,7 @@ export default function TurnTracker({ variant }: { variant: 'bar' | 'card' }) {
 
   const combatButton = inCombat ? (
     <Button size="sm" variant="destructive" className="h-7 gap-1.5 text-xs" onClick={endCombat}
-      title="End combat: resets the turn counter, refills actions and reactions, and applies the end-of-combat rest">
+      title="End combat: resets the turn counter, refills actions and reactions, and applies the Breather (the end-of-combat rest)">
       <Square className="h-3 w-3" />End Combat
     </Button>
   ) : (
@@ -134,7 +134,7 @@ export default function TurnTracker({ variant }: { variant: 'bar' | 'card' }) {
       </div>
       <p className="text-xs text-muted-foreground">
         Filled boxes are what you have left; click one to spend or refund it. Start Combat begins turn 1, New Turn refills both pools and counts the turn
-        (and pays Berzerk's next stacking stamina cost, 1 then 2, 3, 4..., ending it if you can't), and End Combat resets the turn counter, ends Berzerk and applies the end-of-combat rest.
+        (and pays Berzerk's next stacking stamina cost, 1 then 2, 3, 4..., ending it if you can't), and End Combat resets the turn counter, ends Berzerk and applies the Breather (the end-of-combat rest).
         Abilities with a cost have a Use button that spends the stamina and reactions. Spells spend mana when cast; unused magic roll mana is lost when a turn starts or combat ends.
       </p>
     </div>

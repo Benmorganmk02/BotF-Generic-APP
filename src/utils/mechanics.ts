@@ -1,5 +1,4 @@
 import { Character, AttributeKey, SkillKey, Proficiency, Bow, Crossbow, SKILL_TO_ATTR } from '../types/character';
-import { armorWornDown, refillArmor } from './armorInjury';
 import { getBowWeaponBonus, getCrossbowWeaponBonus } from './rangedData';
 
 export const PRIME_COSTS = [1, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47];
@@ -146,16 +145,6 @@ export function getCrossbowAimDice(c: Character, xbow: Crossbow, prof?: Proficie
 /** Crossbow attack = 3 + INT + DEX (flat, no proficiency bonus) */
 export function getCrossbowAttackDice(c: Character): number {
   return Math.max(0, 3 + effAttr(c, 'int') + effAttr(c, 'dex'));
-}
-
-/** What the automatic rest at the end of combat does. The rest rules are not defined yet, so for now it restores
- * nothing and reports nothing; fill it in (stamina, mana, hit points...) and End Combat applies it, listing each
- * thing restored in `summary`. */
-export function applyEndCombatRest(c: Character): { character: Character; summary: string[] } {
-  // armor is a resource: what hits wore down this combat comes back
-  const worn = armorWornDown(c);
-  if (!worn) return { character: c, summary: [] };
-  return { character: { ...c, armor: refillArmor(c) }, summary: [`Armor refilled (+${worn})`] };
 }
 
 /** Every character gets one action each turn. */

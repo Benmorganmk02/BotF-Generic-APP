@@ -3,7 +3,8 @@ import { usePersistedState } from '../utils/usePersistedState';
 import { toast } from 'sonner';
 import { useChar } from './CharacterContext';
 import type { Character } from '../types/character';
-import { getReactionCount, ACTIONS_PER_TURN, applyEndCombatRest } from '../utils/mechanics';
+import { getReactionCount, ACTIONS_PER_TURN } from '../utils/mechanics';
+import { applyEndCombatRest } from '../utils/rest';
 import { multiTargetPenalty } from '../utils/multiTarget';
 
 /** Table-state shared by everything on the sheet: how many opponents the character is fighting, and the
@@ -100,7 +101,7 @@ export function CombatProvider({ children, onTurnStart }: { children: ReactNode;
     refill();
     const lines = [
       ...(hadBerzerk ? ['Berzerk ended: all accumulated injuries and damage are now applied.'] : []),
-      ...(rest.summary.length ? rest.summary : ['Rest: the rest rules are not set yet, so nothing was restored.']),
+      ...(rest.summary.length ? [`Breather: ${rest.summary.join(', ')}.`] : ['Breather: nothing needed restoring.']),
     ];
     toast.info('Combat ended', { description: lines.join(' '), duration: 7000 });
   };

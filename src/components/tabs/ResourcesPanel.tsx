@@ -6,6 +6,7 @@ import { manaPoolFormula, magicRollFormula } from '../../utils/magic';
 import { Input } from '@/components/ui/input';
 import BerzerkPanel from '../sheet/BerzerkPanel';
 import TurnTracker from '../sheet/TurnTracker';
+import RestPanel from '../sheet/RestPanel';
 
 export default function ResourcesPanel() {
   const { character: c, setCharacter } = useChar();
@@ -56,6 +57,9 @@ export default function ResourcesPanel() {
         <p className="text-xs text-muted-foreground">Pool: {manaPoolFormula(c)}</p>
         <p className="text-xs text-muted-foreground">Magic roll: {magicRollFormula(c)}</p>
       </div>
+
+      {/* Rests: Breather at End Combat, then Short / Long / Full rest / Full Restore */}
+      <RestPanel variant="card" />
 
       {/* Berzerk toggle — only shows when ability is taken */}
       <BerzerkPanel />
