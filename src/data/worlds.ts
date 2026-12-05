@@ -34,7 +34,7 @@ export interface Background {
 }
 
 /** How much magic an Aeontide has: 'full' = as normal, 'rare' = low fantasy (magic still works but is rare),
- * 'faded' = magic has all but gone (Caster and Druid are not offered as archetypes). */
+ * 'faded' = extremely rare, and closer to psionics than spellcraft. */
 export type MagicLevel = 'full' | 'rare' | 'faded';
 
 /** An era of a world's history (Aetherastra calls them Aeontides). Picked when a character is created and stored on
@@ -48,7 +48,7 @@ export interface Era {
   name: string;
   summary: string;
   magic: MagicLevel;
-  /** Races that can be picked in this era (ids); missing = every race of the world. */
+  /** Races that can be picked in this era (ids); missing = every race of the world. A custom build can still pick any race. */
   races?: string[];
   /** Archetypes NOT offered in this era (ids). */
   hiddenArchetypes?: string[];
@@ -101,9 +101,10 @@ export const WORLDS: World[] = [
       // Lore: the fantasy races have left Aethelphere and only the Aeltherans remain. Low fantasy, late medieval.
       { num: 4, title: 'The Fourth Aeontide', name: 'The Age of Separation', magic: 'rare', races: ['aeltheran'],
         summary: 'The fantasy races leave Aethelphere and fade into legend. Low fantasy, leading into the late medieval era. Magic is rare.' },
-      // Late medieval to semi-future; magic has faded, so the magic archetypes are not offered (first guess).
-      { num: 5, title: 'The Fifth Aeontide', name: 'The Age of Aeltherans', magic: 'faded', races: ['aeltheran'], hiddenArchetypes: ['caster', 'druid'],
-        summary: 'The Aeltherans rise from the late medieval era to a semi-futuristic world, ending with the first colony ship leaving the solar system. Magic has all but faded.' },
+      // Late medieval to semi-future. Casters still exist but are extremely rare, more like psionics (Amdrick, 2026-12-05).
+      // Druid is not offered (first guess).
+      { num: 5, title: 'The Fifth Aeontide', name: 'The Age of Aeltherans', magic: 'faded', races: ['aeltheran'], hiddenArchetypes: ['druid'],
+        summary: 'The Aeltherans rise from the late medieval era to a semi-futuristic world, ending with the first colony ship leaving the solar system. Casters are extremely rare, closer to psionics.' },
       // Science fantasy among the stars: the departed races return as alien peoples, magic is back.
       { num: 6, title: 'The Sixth Aeontide', name: 'The Age of Stars', magic: 'full',
         summary: 'The galactic stage: the old races return as alien peoples among colonies and galactic civilizations. Science fantasy.' },

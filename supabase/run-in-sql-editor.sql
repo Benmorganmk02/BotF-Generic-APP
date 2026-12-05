@@ -251,3 +251,7 @@ grant execute on function public.reset_battle_movement(uuid, text) to authentica
 -- the Supabase SQL editor (it is safe to run again). The existing policies already cover it.
 alter table public.campaigns
   add column if not exists world text;
+
+-- The campaign's Aeontide (era number) for worlds with eras (see campaign-aeontide.sql).
+alter table public.campaigns
+  add column if not exists aeontide smallint;

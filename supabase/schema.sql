@@ -440,6 +440,10 @@ grant execute on function public.reset_battle_movement(uuid, text) to authentica
 alter table public.campaigns
   add column if not exists world text;
 
+-- The campaign's Aeontide (era number) for worlds with eras (see campaign-aeontide.sql).
+alter table public.campaigns
+  add column if not exists aeontide smallint;
+
 -- Friend invites sent to an email that hadn't signed up yet.
 -- When that person signs up, the app calls this function to attach those
 -- invites to their new account. It has to run in the database with extra

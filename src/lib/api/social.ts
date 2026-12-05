@@ -192,7 +192,7 @@ export async function getFriendCharacters(input: { friendId: string }): Promise<
 // ---------------------------------------------------------------------------
 
 export interface GetCampaignsOutputType {
-  campaigns: { id: string; name: string; world?: string; isGM: boolean; gmEmail?: string; characterCount: number }[];
+  campaigns: { id: string; name: string; world?: string; aeontide?: number; isGM: boolean; gmEmail?: string; characterCount: number }[];
 }
 
 export async function getCampaigns(): Promise<GetCampaignsOutputType> {
@@ -229,6 +229,7 @@ export async function getCampaigns(): Promise<GetCampaignsOutputType> {
     id: c.id,
     name: c.campaign_name ?? 'Unnamed',
     world: c.world ?? undefined,
+    aeontide: c.aeontide ?? undefined,
     isGM: true,
     characterCount: charCounts.get(c.id) ?? 0,
   }));
@@ -237,6 +238,7 @@ export async function getCampaigns(): Promise<GetCampaignsOutputType> {
     id: c.id,
     name: c.campaign_name ?? 'Unnamed',
     world: c.world ?? undefined,
+    aeontide: c.aeontide ?? undefined,
     isGM: false,
     gmEmail: gmProfiles.get(c.gm)?.email,
     characterCount: charCounts.get(c.id) ?? 0,
@@ -245,18 +247,29 @@ export async function getCampaigns(): Promise<GetCampaignsOutputType> {
   return { campaigns: [...gmResult, ...playerResult] };
 }
 
-export async function createCampaign(input: { name: string; world?: string }): Promise<{ campaignId: string; name: string }> {
+export async function createCampaign(input: { name: string; world?: string; aeontide?: number }): Promise<{ campaignId: string; name: string }> {
   const user = await requireUser();
   const { data, error } = await supabase
     .from('campaigns')
-    .insert({ campaign_name: input.name, gm: user.id, ...(input.world ? { world: input.world } : {}) })
+    .insert({ campaign_name: input.name, gm: user.id, ...(input.world ? { world: input.world } : {}), ...(input.aeontide ? { aeontide: input.aeontide } : {}) })
     .select('*')
     .single();
   if (error) {
+    if (/aeontide/i.test(error.message)) throw new Error('Run supabase/campaign-aeontide.sql in the Supabase SQL editor first.');
     if (/world/i.test(error.message)) throw new Error('Run supabase/campaign-world.sql in the Supabase SQL editor first.');
     throw error;
   }
   return { campaignId: data.id, name: data.campaign_name };
+}
+
+/** GM: change the campaign's Aeontide (era number). */
+export async function setCampaignAeontide(input: { campaignId: string; aeontide: number }): Promise<void> {
+  const { data, error } = await supabase.from('campaigns').update({ aeontide: input.aeontide }).eq('id', input.campaignId).select('id');
+  if (error) {
+    if (/aeontide/i.test(error.message)) throw new Error('Run supabase/campaign-aeontide.sql in the Supabase SQL editor first.');
+    throw error;
+  }
+  if (!data || data.length === 0) throw new Error('Only the GM can change the Aeontide.');
 }
 
 export async function deleteCampaign(input: { campaignId: string }): Promise<{ success: boolean }> {
@@ -267,7 +280,7 @@ export async function deleteCampaign(input: { campaignId: string }): Promise<{ s
 }
 
 export interface GetCampaignCharactersOutputType {
-  campaign: { id: string; name: string; world?: string; isGM: boolean; isInvitedMember: boolean; invitedMembers: { id: string; email: string }[] };
+  campaign: { id: string; name: string; world?: string; aeontide?: number; isGM: boolean; isInvitedMember: boolean; invitedMembers: { id: string; email: string }[] };
   characters: {
     id: string;
     name: string;
@@ -341,7 +354,7 @@ export async function getCampaignCharacters(input: { campaignId: string }): Prom
   });
 
   return {
-    campaign: { id: campaign.id, name: campaign.campaign_name ?? 'Unnamed', world: campaign.world ?? undefined, isGM, isInvitedMember: isMember, invitedMembers },
+    campaign: { id: campaign.id, name: campaign.campaign_name ?? 'Unnamed', world: campaign.world ?? undefined, aeontide: campaign.aeontide ?? undefined, isGM, isInvitedMember: isMember, invitedMembers },
     characters,
   };
 }

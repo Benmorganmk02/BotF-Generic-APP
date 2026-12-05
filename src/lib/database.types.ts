@@ -49,6 +49,8 @@ export type Database = {
           battle: unknown | null;
           /** The campaign type: a world id from data/worlds.ts (see supabase/campaign-world.sql). */
           world: string | null;
+          /** The campaign's Aeontide (era number) for worlds with eras (see supabase/campaign-aeontide.sql). */
+          aeontide?: number | null;
           created_at: string;
         };
         Insert: Partial<Database['public']['Tables']['campaigns']['Row']> & { campaign_name: string; gm: string };

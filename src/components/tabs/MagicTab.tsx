@@ -682,7 +682,7 @@ function EraMagicNote() {
     <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-400">
       {era.magic === 'rare'
         ? `${era.title}: magic is rare on Aethelphere. Check with your GM before taking spells.`
-        : `${era.title}: magic has all but faded from Aethelphere. Spells are only for characters the GM allows.`}
+        : `${era.title}: casters are extremely rare, and their power is closer to psionics. Check with your GM before taking spells.`}
     </div>
   );
 }

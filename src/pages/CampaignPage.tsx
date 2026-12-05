@@ -8,6 +8,7 @@ import {
   assignCampaignCharacter, invitePlayerToCampaign, addMyCharacterToCampaign,
   setCampaignCharacterVisibility, getVisibleCampaignCharacters, setCampaignCharacterNpc, duplicateCampaignCharacter, MAX_COPIES,
   getBattle, saveBattle, subscribeToCampaign, moveMyBattleToken, resetMyBattleMovement, openPingChannel,
+  setCampaignAeontide,
 } from '../lib/api/social';
 import type { MapPing, DeclareMessage } from '../lib/api/social';
 import type { GetCampaignCharactersOutputType, GetFriendRequestsOutputType, VisibleCampaignCharacter } from '../lib/api/social';
@@ -16,7 +17,7 @@ import type { CharacterVisibility } from '../utils/visibility';
 import { getCharacters, saveCharacter } from '../lib/api/characters';
 import { saveLocalCharacter } from '../utils/storage';
 import CreateCharacterDialog from '../components/CreateCharacterDialog';
-import { getWorld } from '../data/worlds';
+import { getWorld, getEra, eraLabel } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
 import TurnOrder, { TurnPanel, turnStepOf } from '../components/campaign/TurnOrder';
@@ -618,6 +619,15 @@ export default function CampaignPage() {
   const [assignTarget, setAssignTarget] = useState<CampaignChar | null>(null);
   const [party, setParty] = useState<VisibleCampaignCharacter[]>([]);
   const [partyError, setPartyError] = useState('');
+
+  // GM: change the campaign's Aeontide
+  const changeAeontide = async (n: number) => {
+    if (!campaignId) return;
+    try {
+      await setCampaignAeontide({ campaignId, aeontide: n });
+      setData(d => d ? { ...d, campaign: { ...d.campaign, aeontide: n } } : d);
+    } catch (e: any) { toast.error(e.message ?? 'Could not change the Aeontide'); }
+  };
 
   const load = useCallback(async () => {
     if (!campaignId) return;
@@ -1424,6 +1434,21 @@ export default function CampaignPage() {
             <h1 className="text-lg font-bold text-foreground truncate">{data?.campaign.name}</h1>
             {isGM && <Badge className="text-xs bg-amber-500/20 text-amber-400 border-amber-500/40 border shrink-0">GM</Badge>}
             {data?.campaign.world && <Badge variant="outline" className="text-xs shrink-0">{getWorld(data.campaign.world)?.name ?? data.campaign.world}</Badge>}
+            {(() => {
+              const w = getWorld(data?.campaign.world);
+              const era = getEra(data?.campaign.world, data?.campaign.aeontide);
+              if (!w?.eras || !era) return null;
+              return isGM ? (
+                <Select value={String(era.num)} onValueChange={v => changeAeontide(Number(v))}>
+                  <SelectTrigger aria-label="Aeontide" className="h-6 w-auto gap-1 px-2 text-xs shrink-0" title={eraLabel(era)}>
+                    <SelectValue>{era.title}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {w.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              ) : <Badge variant="outline" className="text-xs shrink-0" title={eraLabel(era)}>{era.title}</Badge>;
+            })()}
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0 max-sm:shrink max-sm:w-full max-sm:flex-wrap">
@@ -1619,7 +1644,7 @@ export default function CampaignPage() {
       {isGM && <DuplicateDialog char={dupTarget} onClose={() => setDupTarget(null)} onDone={load} />}
 
       {campaignId && (isGM || isInvitedMember) && (
-        <CreateCharacterDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreate={handleCreateMine} allowGM={isGM} npcOption={isGM} defaultWorld={data?.campaign.world} />
+        <CreateCharacterDialog open={createOpen} onClose={() => setCreateOpen(false)} onCreate={handleCreateMine} allowGM={isGM} npcOption={isGM} defaultWorld={data?.campaign.world} defaultEra={data?.campaign.aeontide} />
       )}
 
       <AssignDialog

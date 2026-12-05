@@ -17,12 +17,14 @@ interface Props {
   npcOption?: boolean;
   /** The world to start on (a campaign's type); the picker can still change it. */
   defaultWorld?: string;
+  /** The Aeontide to start on (a campaign's era); the picker can still change it. */
+  defaultEra?: number;
 }
 
 type Mode = 'archetype' | 'custom';
 const DEFAULT_WORLD = WORLDS[0].id;
 
-export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM = true, npcOption = false, defaultWorld }: Props) {
+export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM = true, npcOption = false, defaultWorld, defaultEra }: Props) {
   const startWorld = defaultWorld && getWorld(defaultWorld) ? defaultWorld : DEFAULT_WORLD;
   const [name, setName] = useState('');
   const [player, setPlayer] = useState('');
@@ -30,7 +32,8 @@ export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM
   const [npc, setNpc] = useState(false);
   const [worldId, setWorldId] = useState(startWorld);
   // Aeontide (era) number for worlds that have eras; undefined = the world's default
-  const [eraNum, setEraNum] = useState<number | undefined>(undefined);
+  const startEra = startWorld === defaultWorld ? defaultEra : undefined;
+  const [eraNum, setEraNum] = useState<number | undefined>(startEra);
   const [mode, setMode] = useState<Mode>('archetype');
   const [archetypeId, setArchetypeId] = useState('');
   const [raceId, setRaceId] = useState('');
@@ -41,29 +44,30 @@ export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM
   const world = getWorld(worldId)!;
   const hasContent = world.races.length > 0 || world.backgrounds.length > 0;
   const era = getEra(world.id, eraNum);
-  // The era limits races and archetypes for every build (e.g. only Aeltherans remain on Aethelphere in Aeontides 4-5)
+  // The era limits archetypes for every build, and races for archetype builds (only Aeltherans remain on Aethelphere in
+  // Aeontides 4-5); a custom build can still be any race.
   const eraArchetypes = world.archetypes.filter(a => archetypeInEra(a, era));
   const eraRaces = world.races.filter(r => raceInEra(r, era));
   const archetype = eraArchetypes.find(a => a.id === archetypeId);
 
   // Archetype heroes only see what crosses over with their archetype and race;
   // custom heroes can be any race with any background.
-  const races = !archetype ? [] : mode === 'custom' ? eraRaces : eraRaces.filter(r => raceAllowed(archetype, r));
+  const races = !archetype ? [] : mode === 'custom' ? world.races : eraRaces.filter(r => raceAllowed(archetype, r));
   const race = races.find(r => r.id === raceId);
   const backgrounds = !archetype || !race ? []
     : mode === 'custom' ? world.backgrounds : world.backgrounds.filter(b => backgroundAllowed(b, archetype, race));
   const background = backgrounds.find(b => b.id === backgroundId);
 
   const reset = () => {
-    setName(''); setPlayer(''); setType('normal'); setNpc(false); setWorldId(startWorld); setEraNum(undefined);
+    setName(''); setPlayer(''); setType('normal'); setNpc(false); setWorldId(startWorld); setEraNum(startEra);
     setMode('archetype'); setArchetypeId(''); setRaceId(''); setBackgroundId(''); setMagicSource('');
   };
   // opening the dialog starts on the campaign's world
   useEffect(() => {
     if (!open) return;
-    setWorldId(startWorld); setEraNum(undefined);
+    setWorldId(startWorld); setEraNum(startEra);
     setArchetypeId(''); setRaceId(''); setBackgroundId(''); setMagicSource('');
-  }, [open, startWorld]);
+  }, [open, startWorld, startEra]);
   const clearPicks = () => { setArchetypeId(''); setRaceId(''); setBackgroundId(''); setMagicSource(''); };
 
   const changeWorld = (id: string) => { setWorldId(id); setEraNum(undefined); clearPicks(); };
@@ -206,7 +210,7 @@ export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM
                       {races.map(r => <SelectItem key={r.id} value={r.id}>{r.name}{r.tag ? ` — ${r.tag}` : ''}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  {era?.races && <p className="text-xs text-muted-foreground">In {era.title} only {eraRaces.map(r => `${r.name}s`).join(' and ')} remain on Aethelphere.</p>}
+                  {era?.races && mode === 'archetype' && <p className="text-xs text-muted-foreground">In {era.title} only {eraRaces.map(r => `${r.name}s`).join(' and ')} remain on Aethelphere.</p>}
                 </div>
               )}
 
