@@ -154,7 +154,7 @@ export const WORLDS: World[] = [
         ["The Veil's Edge", 'Years 0-700. Begins after the initial weaving of the Veil is completed; ends when the Veil is finished.'],
         ['The Sealed Veil', 'Years 0-400. Begins when the Veil is finished; ends when the Veil is rent.'],
         ['First Rends', 'Years 0-1400. Begins with the first rending; ends when the nations come together to repair the Veil.'],
-        ['The Great Repairing', 'Begins with the repairing of the Veil; ends when the Veil disintegrates.'],
+        ['The Great Repairing', 'Years 0-200. Begins with the repairing of the Veil; ends when the Veil disintegrates.'],
       ] as const).map(([name, summary], i) => ({
         num: 31 + i, title: `The Third Ages (${name})`, name, label: `The Third Ages: ${name}`, magic: 'full' as const,
         summary: `${summary} The year count starts again at 0 in this age.`, campaignOf: 30,
