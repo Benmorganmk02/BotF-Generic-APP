@@ -85,8 +85,8 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
           <Label className="text-xs text-muted-foreground">{eraWordOf(c.world)}</Label>
           <Select value={String(era.num)} onValueChange={v => setField('aeontide', Number(v))}>
             <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {world.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+            <SelectContent className="max-sm:max-w-[calc(100vw-1rem)]">
+              {world.eras.map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">

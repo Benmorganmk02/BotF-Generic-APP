@@ -1443,8 +1443,8 @@ export default function CampaignPage() {
                   <SelectTrigger aria-label={eraWordOf(data?.campaign.world)} className="h-6 w-auto gap-1 px-2 text-xs shrink-0" title={eraLabel(era)}>
                     <SelectValue>{era.title}</SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
-                    {w.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+                  <SelectContent className="max-sm:max-w-[calc(100vw-1rem)]">
+                    {w.eras.map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
                   </SelectContent>
                 </Select>
               ) : <Badge variant="outline" className="text-xs shrink-0" title={eraLabel(era)}>{era.title}</Badge>;

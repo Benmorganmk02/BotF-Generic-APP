@@ -135,8 +135,8 @@ export default function CampaignsTab() {
               <Label>{eraWordOf(newWorld)}</Label>
               <Select value={String(newEraInfo.num)} onValueChange={v => setNewEra(Number(v))}>
                 <SelectTrigger aria-label={eraWordOf(newWorld)}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {newWorldInfo.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+                <SelectContent className="max-sm:max-w-[calc(100vw-1rem)]">
+                  {newWorldInfo.eras.map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">{newEraInfo.summary} New characters made in the campaign start in this {eraWordOf(newWorld).toLowerCase()}.</p>

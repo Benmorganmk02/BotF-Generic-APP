@@ -149,8 +149,8 @@ export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM
               <Label>{eraWordOf(world.id)}</Label>
               <Select value={String(era.num)} onValueChange={v => changeEra(Number(v))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {world.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+                <SelectContent className="max-sm:max-w-[calc(100vw-1rem)]">
+                  {world.eras.map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
                 </SelectContent>
               </Select>
               {era.summary && <p className="text-xs text-muted-foreground">{era.summary}</p>}
