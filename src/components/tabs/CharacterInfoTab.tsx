@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useChar } from '../../context/CharacterContext';
 import { getAvailAttrPts, getAvailSkillPts, getAvailAbilityPts, getAvailProfPts, getHPMax } from '../../utils/mechanics';
 import { createDefaultCharacter } from '../../utils/defaults';
-import { getWorld, getEra, eraLabel } from '../../data/worlds';
+import { getWorld, getEra, eraLabel, eraWordOf } from '../../data/worlds';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { applyMagicSource } from '../../utils/magic';
 import PointPoolCard from '../sheet/PointPoolCard';
@@ -82,7 +82,7 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
 
       {era && world?.eras && (
         <div className="space-y-1 max-w-md">
-          <Label className="text-xs text-muted-foreground">Aeontide</Label>
+          <Label className="text-xs text-muted-foreground">{eraWordOf(c.world)}</Label>
           <Select value={String(era.num)} onValueChange={v => setField('aeontide', Number(v))}>
             <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -91,7 +91,7 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
           </Select>
           <p className="text-xs text-muted-foreground">
             {era.summary}
-            {c.aeontide === undefined && ` (No Aeontide was saved for this character, so it counts as ${era.title}.)`}
+            {c.aeontide === undefined && ` (No ${eraWordOf(c.world)} was saved for this character, so it counts as ${era.title}.)`}
           </p>
         </div>
       )}

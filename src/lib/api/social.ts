@@ -269,7 +269,7 @@ export async function setCampaignAeontide(input: { campaignId: string; aeontide:
     if (/aeontide/i.test(error.message)) throw new Error('Run supabase/campaign-aeontide.sql in the Supabase SQL editor first.');
     throw error;
   }
-  if (!data || data.length === 0) throw new Error('Only the GM can change the Aeontide.');
+  if (!data || data.length === 0) throw new Error('Only the GM can change the campaign\'s age.');
 }
 
 export async function deleteCampaign(input: { campaignId: string }): Promise<{ success: boolean }> {

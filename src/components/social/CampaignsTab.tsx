@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { WORLDS, getWorld, getEra, eraLabel } from '../../data/worlds';
+import { WORLDS, getWorld, getEra, eraLabel, eraWordOf } from '../../data/worlds';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
@@ -132,14 +132,14 @@ export default function CampaignsTab() {
           </div>
           {newEraInfo && newWorldInfo?.eras && (
             <div className="space-y-1">
-              <Label>Aeontide</Label>
+              <Label>{eraWordOf(newWorld)}</Label>
               <Select value={String(newEraInfo.num)} onValueChange={v => setNewEra(Number(v))}>
-                <SelectTrigger aria-label="Aeontide"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label={eraWordOf(newWorld)}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {newWorldInfo.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{newEraInfo.summary} New characters made in the campaign start in this Aeontide.</p>
+              <p className="text-xs text-muted-foreground">{newEraInfo.summary} New characters made in the campaign start in this {eraWordOf(newWorld).toLowerCase()}.</p>
             </div>
           )}
           <DialogFooter>

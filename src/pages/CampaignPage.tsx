@@ -17,7 +17,7 @@ import type { CharacterVisibility } from '../utils/visibility';
 import { getCharacters, saveCharacter } from '../lib/api/characters';
 import { saveLocalCharacter } from '../utils/storage';
 import CreateCharacterDialog from '../components/CreateCharacterDialog';
-import { getWorld, getEra, eraLabel } from '../data/worlds';
+import { getWorld, getEra, eraLabel, eraWordOf } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
 import TurnOrder, { TurnPanel, turnStepOf } from '../components/campaign/TurnOrder';
@@ -626,7 +626,7 @@ export default function CampaignPage() {
     try {
       await setCampaignAeontide({ campaignId, aeontide: n });
       setData(d => d ? { ...d, campaign: { ...d.campaign, aeontide: n } } : d);
-    } catch (e: any) { toast.error(e.message ?? 'Could not change the Aeontide'); }
+    } catch (e: any) { toast.error(e.message ?? `Could not change the ${eraWordOf(data?.campaign.world)}`); }
   };
 
   const load = useCallback(async () => {
@@ -1440,7 +1440,7 @@ export default function CampaignPage() {
               if (!w?.eras || !era) return null;
               return isGM ? (
                 <Select value={String(era.num)} onValueChange={v => changeAeontide(Number(v))}>
-                  <SelectTrigger aria-label="Aeontide" className="h-6 w-auto gap-1 px-2 text-xs shrink-0" title={eraLabel(era)}>
+                  <SelectTrigger aria-label={eraWordOf(data?.campaign.world)} className="h-6 w-auto gap-1 px-2 text-xs shrink-0" title={eraLabel(era)}>
                     <SelectValue>{era.title}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>

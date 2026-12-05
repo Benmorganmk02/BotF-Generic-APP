@@ -46,7 +46,10 @@ export interface Era {
   title: string;
   /** "The Age of Myth" */
   name: string;
-  summary: string;
+  /** Full name on the pickers, when "title: name" reads badly (sub-ages). */
+  label?: string;
+  /** A line about the era (optional: some eras have no lore written yet). */
+  summary?: string;
   magic: MagicLevel;
   /** Races that can be picked in this era (ids); missing = every race of the world. A custom build can still pick any race. */
   races?: string[];
@@ -62,6 +65,8 @@ export interface World {
   backgrounds: Background[];
   /** The world's eras, oldest first (none = the world has no era picker). */
   eras?: Era[];
+  /** What the world calls one era, shown on the pickers: "Aeontide" (Aetherastra), "Age" (Malconia). Default "Age". */
+  eraWord?: string;
   /** Era number used when a character from this world has none saved (older characters). */
   defaultEra?: number;
 }
@@ -110,6 +115,7 @@ export const WORLDS: World[] = [
         summary: 'The galactic stage: the old races return as alien peoples among colonies and galactic civilizations. Science fantasy.' },
     ],
     defaultEra: 3,
+    eraWord: 'Aeontide',
     backgrounds: [
       { id: 'noble', name: 'Noble', archetypes: ['ranger', 'soldier', 'inquisitor', 'caster'], races: ['aeltheran', 'durhennar', 'halfelurai'] },
       { id: 'criminal', name: 'Criminal', archetypes: ['ranger', 'caster', 'rogue', 'soldier'], races: ['aeltheran', 'canideran', 'felineran'] },
@@ -125,7 +131,29 @@ export const WORLDS: World[] = [
       { id: 'wanderer', name: 'Wanderer', archetypes: ['caster', 'druid', 'ranger', 'rogue'], races: 'all' },
     ],
   },
-  { id: 'malconia', name: 'Malconia', archetypes: [], races: [], backgrounds: [] },
+  {
+    id: 'malconia', name: 'Malconia', archetypes: [], races: [], backgrounds: [],
+    // The Ages of Malconia (Amdrick, 2026-12-05). The Second Age is split into four Ages of Glory, each pickable on its
+    // own. Era numbers are ids, not positions: 10, 21-24, 30, 40, 50, so sub-ages can be added later (e.g. to the Veil
+    // Ages) without changing what older saves point to. Magic is 'full' in every age until told otherwise.
+    eras: [
+      { num: 10, title: 'The First Age', name: 'The First Book of the Great Chronicle', magic: 'full',
+        summary: 'The First of the Great Chronicle.' },
+      ...[1, 2, 3, 4].map(n => ({
+        num: 20 + n, title: `The Second Age (Glory ${['I', 'II', 'III', 'IV'][n - 1]})`,
+        name: `The Age of Glory ${['I', 'II', 'III', 'IV'][n - 1]}`, magic: 'full' as const,
+        label: `The Second Age: The Age of Glory ${['I', 'II', 'III', 'IV'][n - 1]}`,
+        summary: `The Second Age is the Ages of Glory, told in four parts. This is the ${['first', 'second', 'third', 'fourth'][n - 1]}.`,
+      })),
+      { num: 30, title: 'The Third Age', name: 'The Veil Ages', magic: 'full', summary: 'The Veil Chapter.' },
+      // "Fourth Book of the Great Chronicle" is a placeholder name (Amdrick).
+      { num: 40, title: 'The Fourth Age', name: 'The Fourth Book of the Great Chronicle', magic: 'full' },
+      { num: 50, title: 'The Fifth Age', name: 'The Age of Recovery', magic: 'full' },
+    ],
+    // Guess: Malconia characters saved before ages existed count as the First Age.
+    defaultEra: 10,
+    eraWord: 'Age',
+  },
   { id: 'world-three', name: 'Uncharted World 3', archetypes: [], races: [], backgrounds: [] },
   { id: 'world-four', name: 'Uncharted World 4', archetypes: [], races: [], backgrounds: [] },
 ];
@@ -139,8 +167,11 @@ export const getEra = (worldId: string | undefined, eraNum?: number): Era | unde
   return w.eras.find(e => e.num === eraNum) ?? w.eras.find(e => e.num === w.defaultEra) ?? w.eras[0];
 };
 
+/** What a world calls one era ("Aeontide", "Age"). */
+export const eraWordOf = (worldId: string | undefined) => getWorld(worldId)?.eraWord ?? 'Age';
+
 /** "The Third Aeontide: The Age of Sovereignty" */
-export const eraLabel = (e: Era) => `${e.title}: ${e.name}`;
+export const eraLabel = (e: Era) => e.label ?? `${e.title}: ${e.name}`;
 
 export const raceInEra = (r: Race, e: Era | undefined) => !e?.races || e.races.includes(r.id);
 export const archetypeInEra = (a: Archetype, e: Era | undefined) => !e?.hiddenArchetypes?.includes(a.id);
