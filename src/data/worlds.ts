@@ -48,6 +48,9 @@ export interface Era {
   name: string;
   /** Full name on the pickers, when "title: name" reads badly (sub-ages). */
   label?: string;
+  /** A campaign-only sub-age: the GM picks it for a campaign, characters never do. Holds the era number characters use
+   * instead (e.g. the Veil's Edge -> the Third Ages). */
+  campaignOf?: number;
   /** A line about the era (optional: some eras have no lore written yet). */
   summary?: string;
   magic: MagicLevel;
@@ -145,6 +148,17 @@ export const WORLDS: World[] = [
         label: `The Second Ages: The Age of Glory ${['I', 'II', 'III', 'IV'][n - 1]}`,
       })),
       { num: 30, title: 'The Third Ages', name: 'The Veil Chapter', magic: 'full', summary: 'Also called the Veil Ages.' },
+      // The Third Ages' four sub-ages (Amdrick, 2026-12-05): picked by the GM for a campaign only. Each one starts the
+      // year count again at 0.
+      ...([
+        ["The Veil's Edge", 'Years 0-700. Begins after the initial weaving of the Veil is completed; ends when the Veil is finished.'],
+        ['The Sealed Veil', 'Years 0-400. Begins when the Veil is finished; ends when the Veil is rent.'],
+        ['First Rends', 'Years 0-1400. Begins with the first rending; ends when the nations come together to repair the Veil.'],
+        ['The Great Repairing', 'Begins with the repairing of the Veil; ends when the Veil disintegrates.'],
+      ] as const).map(([name, summary], i) => ({
+        num: 31 + i, title: `The Third Ages (${name})`, name, label: `The Third Ages: ${name}`, magic: 'full' as const,
+        summary: `${summary} The year count starts again at 0 in this age.`, campaignOf: 30,
+      })),
       // "Fourth Book of the Great Chronicle" is a placeholder name (Amdrick).
       { num: 40, title: 'The Fourth Age', name: 'The Fourth Book of the Great Chronicle', magic: 'full' },
       { num: 50, title: 'The Fifth Age', name: 'The Age of Recovery', magic: 'full' },
@@ -171,6 +185,14 @@ export const eraWordOf = (worldId: string | undefined) => getWorld(worldId)?.era
 
 /** "The Third Aeontide: The Age of Sovereignty" */
 export const eraLabel = (e: Era) => e.label ?? `${e.title}: ${e.name}`;
+
+/** The eras a character can be in (campaign-only sub-ages left out). */
+export const characterEras = (w: World | undefined) => (w?.eras ?? []).filter(e => !e.campaignOf);
+/** The era number a character uses for a campaign era (a campaign-only sub-age becomes its main age). */
+export const characterEraNum = (worldId: string | undefined, eraNum?: number) => {
+  const e = eraNum === undefined ? undefined : getWorld(worldId)?.eras?.find(x => x.num === eraNum);
+  return e?.campaignOf ?? eraNum;
+};
 
 export const raceInEra = (r: Race, e: Era | undefined) => !e?.races || e.races.includes(r.id);
 export const archetypeInEra = (a: Archetype, e: Era | undefined) => !e?.hiddenArchetypes?.includes(a.id);

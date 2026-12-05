@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { createDefaultCharacter } from '../utils/defaults';
 import { Character, MagicSource } from '../types/character';
 import { MAGIC_SOURCES, MAGIC_SOURCE_INFO, FABRICATED_NAMES } from '../utils/magic';
-import { WORLDS, getWorld, getEra, eraLabel, eraWordOf, raceAllowed, backgroundAllowed, raceInEra, archetypeInEra } from '../data/worlds';
+import { WORLDS, getWorld, getEra, eraLabel, eraWordOf, characterEras, characterEraNum, raceAllowed, backgroundAllowed, raceInEra, archetypeInEra } from '../data/worlds';
 
 interface Props {
   open: boolean; onClose: () => void; onCreate: (char: Character, opts?: { npc: boolean }) => void;
@@ -32,7 +32,7 @@ export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM
   const [npc, setNpc] = useState(false);
   const [worldId, setWorldId] = useState(startWorld);
   // Aeontide (era) number for worlds that have eras; undefined = the world's default
-  const startEra = startWorld === defaultWorld ? defaultEra : undefined;
+  const startEra = startWorld === defaultWorld ? characterEraNum(startWorld, defaultEra) : undefined;
   const [eraNum, setEraNum] = useState<number | undefined>(startEra);
   const [mode, setMode] = useState<Mode>('archetype');
   const [archetypeId, setArchetypeId] = useState('');
@@ -150,7 +150,7 @@ export default function CreateCharacterDialog({ open, onClose, onCreate, allowGM
               <Select value={String(era.num)} onValueChange={v => changeEra(Number(v))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent className="max-sm:max-w-[calc(100vw-1rem)]">
-                  {world.eras.map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+                  {characterEras(world).map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
                 </SelectContent>
               </Select>
               {era.summary && <p className="text-xs text-muted-foreground">{era.summary}</p>}

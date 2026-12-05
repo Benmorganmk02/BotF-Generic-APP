@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useChar } from '../../context/CharacterContext';
 import { getAvailAttrPts, getAvailSkillPts, getAvailAbilityPts, getAvailProfPts, getHPMax } from '../../utils/mechanics';
 import { createDefaultCharacter } from '../../utils/defaults';
-import { getWorld, getEra, eraLabel, eraWordOf } from '../../data/worlds';
+import { getWorld, getEra, eraLabel, eraWordOf, characterEras, characterEraNum } from '../../data/worlds';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { applyMagicSource } from '../../utils/magic';
 import PointPoolCard from '../sheet/PointPoolCard';
@@ -52,7 +52,7 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
   };
 
   const world = getWorld(c.world);
-  const era = getEra(c.world, c.aeontide);
+  const era = getEra(c.world, characterEraNum(c.world, c.aeontide));
 
   const pools = [
     { label: 'Attribute', key: 'attribute' as const, val: getAvailAttrPts(c), color: 'border-blue-500/40' },
@@ -86,7 +86,7 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
           <Select value={String(era.num)} onValueChange={v => setField('aeontide', Number(v))}>
             <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
             <SelectContent className="max-sm:max-w-[calc(100vw-1rem)]">
-              {world.eras.map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+              {characterEras(world).map(e => <SelectItem key={e.num} className="max-sm:whitespace-normal" value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
