@@ -1,7 +1,7 @@
 import { ATTRIBUTE_INFO, ATTRIBUTE_KEYS, SKILL_LABELS } from '../../types/character';
 import type { SkillKey } from '../../types/character';
 import { Badge } from '@/components/ui/badge';
-import { getWorld } from '../../data/worlds';
+import { getWorld, getEra } from '../../data/worlds';
 
 /** What a campaign character shows at the Basics and Stats visibility levels. `data` is the redacted character the
  * database sends: it only contains the fields that level allows, so anything missing is simply not shown. */
@@ -10,7 +10,8 @@ export default function CharacterSummary({ data, level }: { data: Record<string,
   const skills = Object.entries((data.skills ?? {}) as Record<string, number>).filter(([, v]) => v !== 0);
   const profs = (data.proficiencies ?? []) as { name: string; level: number }[];
   const abilities = ((data.abilities ?? []) as (string | { name: string })[]).map(a => (typeof a === 'string' ? a : a.name));
-  const bits = [data.race, data.archetype, data.background ? `${data.background} background` : '', data.world ? (getWorld(data.world)?.name ?? data.world) : '']
+  const bits = [data.race, data.archetype, data.background ? `${data.background} background` : '', data.world ? (getWorld(data.world)?.name ?? data.world) : '',
+    data.aeontide ? getEra(data.world, data.aeontide)?.title ?? '' : '']
     .filter(Boolean);
 
   return (

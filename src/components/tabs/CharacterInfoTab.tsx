@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useChar } from '../../context/CharacterContext';
 import { getAvailAttrPts, getAvailSkillPts, getAvailAbilityPts, getAvailProfPts, getHPMax } from '../../utils/mechanics';
 import { createDefaultCharacter } from '../../utils/defaults';
-import { getWorld } from '../../data/worlds';
+import { getWorld, getEra, eraLabel } from '../../data/worlds';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { applyMagicSource } from '../../utils/magic';
 import PointPoolCard from '../sheet/PointPoolCard';
 import LevelUpModal from '../sheet/LevelUpModal';
@@ -43,12 +44,15 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
     setCharacter(p => applyMagicSource({
       ...fresh, id: p.id, cloudId: p.cloudId,
       name: p.name, player: p.player, race: p.race, bodyType: p.bodyType, age: p.age,
-      world: p.world, archetype: p.archetype, background: p.background,
+      world: p.world, aeontide: p.aeontide, archetype: p.archetype, background: p.background,
       disablingCharacteristics: p.disablingCharacteristics, inherentCharacteristics: p.inherentCharacteristics,
       armor: p.armor, loadout: p.loadout, inventory: p.inventory, notes: p.notes,
     }, p.magicSource));
     toast.success('Character stats reset.');
   };
+
+  const world = getWorld(c.world);
+  const era = getEra(c.world, c.aeontide);
 
   const pools = [
     { label: 'Attribute', key: 'attribute' as const, val: getAvailAttrPts(c), color: 'border-blue-500/40' },
@@ -73,6 +77,22 @@ export default function CharacterInfoTab({ onReset }: { onReset?: () => void }) 
           {c.world && <Badge variant="outline">{getWorld(c.world)?.name ?? c.world}</Badge>}
           {c.archetype && <Badge variant="secondary">{c.archetype}</Badge>}
           {c.background && <Badge variant="secondary">{c.background} background</Badge>}
+        </div>
+      )}
+
+      {era && world?.eras && (
+        <div className="space-y-1 max-w-md">
+          <Label className="text-xs text-muted-foreground">Aeontide</Label>
+          <Select value={String(era.num)} onValueChange={v => setField('aeontide', Number(v))}>
+            <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {world.eras.map(e => <SelectItem key={e.num} value={String(e.num)}>{eraLabel(e)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            {era.summary}
+            {c.aeontide === undefined && ` (No Aeontide was saved for this character, so it counts as ${era.title}.)`}
+          </p>
         </div>
       )}
 

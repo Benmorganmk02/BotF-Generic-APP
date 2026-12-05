@@ -27,13 +27,13 @@ export const newMoney = (): MoneyTracker => ({ amount: 0, log: [] });
 export function createDefaultCharacter(
   type: 'normal' | 'gm',
   name = 'New Character', player = '',
-  origin: { world?: string; archetype?: string; race?: string; background?: string; magicSource?: MagicSource } = {},
+  origin: { world?: string; aeontide?: number; archetype?: string; race?: string; background?: string; magicSource?: MagicSource } = {},
 ): Character {
   const profs: Proficiency[] = [];
 
   const base = applyMagicSource({
     id: genId(), name, player, level: 0, race: origin.race ?? '', bodyType: '', age: '',
-    world: origin.world, archetype: origin.archetype, background: origin.background,
+    world: origin.world, aeontide: origin.aeontide, archetype: origin.archetype, background: origin.background,
     disablingCharacteristics: '', inherentCharacteristics: '',
     characterType: type,
     berzerkActive: false, berzerkRound: 0, turnStats: { total: 0, session: 0 },

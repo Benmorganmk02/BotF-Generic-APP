@@ -33,12 +33,37 @@ export interface Background {
   races: Allow;
 }
 
+/** How much magic an Aeontide has: 'full' = as normal, 'rare' = low fantasy (magic still works but is rare),
+ * 'faded' = magic has all but gone (Caster and Druid are not offered as archetypes). */
+export type MagicLevel = 'full' | 'rare' | 'faded';
+
+/** An era of a world's history (Aetherastra calls them Aeontides). Picked when a character is created and stored on
+ * the character as `aeontide` (the era number). Limits are first guesses -- see each era's notes. */
+export interface Era {
+  /** The era number, 1 = the first. Stored on the character. */
+  num: number;
+  /** "The First Aeontide" */
+  title: string;
+  /** "The Age of Myth" */
+  name: string;
+  summary: string;
+  magic: MagicLevel;
+  /** Races that can be picked in this era (ids); missing = every race of the world. */
+  races?: string[];
+  /** Archetypes NOT offered in this era (ids). */
+  hiddenArchetypes?: string[];
+}
+
 export interface World {
   id: string;
   name: string;
   archetypes: Archetype[];
   races: Race[];
   backgrounds: Background[];
+  /** The world's eras, oldest first (none = the world has no era picker). */
+  eras?: Era[];
+  /** Era number used when a character from this world has none saved (older characters). */
+  defaultEra?: number;
 }
 
 const allows = (list: Allow, id: string) => list === 'all' || list.includes(id);
@@ -65,6 +90,25 @@ export const WORLDS: World[] = [
       { id: 'halfelurai', name: 'Half-Elurai', tag: 'Half-Elf', archetypes: ['ranger', 'soldier', 'inquisitor', 'caster', 'druid'] },
       { id: 'felineran', name: 'Felineran', tag: 'Cat-folk', archetypes: ['ranger', 'rogue', 'soldier', 'caster', 'druid'] },
     ],
+    // The six Aeontides, named as on the website's Aetherastra lore page. 1-3 are the full fantasy the app already has.
+    eras: [
+      { num: 1, title: 'The First Aeontide', name: 'The Age of Myth', magic: 'full',
+        summary: 'The creation of the world by Aestrael, and the fall of the Forsaken.' },
+      { num: 2, title: 'The Second Aeontide', name: 'The Age of Dispersion', magic: 'full',
+        summary: 'The races spread across Aethelphere: tribes, city-states and the first empires.' },
+      { num: 3, title: 'The Third Aeontide', name: 'The Age of Sovereignty', magic: 'full',
+        summary: 'The great age of fantasy, some ten thousand years of kingdoms and empires.' },
+      // Lore: the fantasy races have left Aethelphere and only the Aeltherans remain. Low fantasy, late medieval.
+      { num: 4, title: 'The Fourth Aeontide', name: 'The Age of Separation', magic: 'rare', races: ['aeltheran'],
+        summary: 'The fantasy races leave Aethelphere and fade into legend. Low fantasy, leading into the late medieval era. Magic is rare.' },
+      // Late medieval to semi-future; magic has faded, so the magic archetypes are not offered (first guess).
+      { num: 5, title: 'The Fifth Aeontide', name: 'The Age of Aeltherans', magic: 'faded', races: ['aeltheran'], hiddenArchetypes: ['caster', 'druid'],
+        summary: 'The Aeltherans rise from the late medieval era to a semi-futuristic world, ending with the first colony ship leaving the solar system. Magic has all but faded.' },
+      // Science fantasy among the stars: the departed races return as alien peoples, magic is back.
+      { num: 6, title: 'The Sixth Aeontide', name: 'The Age of Stars', magic: 'full',
+        summary: 'The galactic stage: the old races return as alien peoples among colonies and galactic civilizations. Science fantasy.' },
+    ],
+    defaultEra: 3,
     backgrounds: [
       { id: 'noble', name: 'Noble', archetypes: ['ranger', 'soldier', 'inquisitor', 'caster'], races: ['aeltheran', 'durhennar', 'halfelurai'] },
       { id: 'criminal', name: 'Criminal', archetypes: ['ranger', 'caster', 'rogue', 'soldier'], races: ['aeltheran', 'canideran', 'felineran'] },
@@ -86,3 +130,16 @@ export const WORLDS: World[] = [
 ];
 
 export const getWorld = (id: string | undefined) => WORLDS.find(w => w.id === id);
+
+/** The era a character is in: its saved `aeontide`, else the world's default era (older saves have none). */
+export const getEra = (worldId: string | undefined, eraNum?: number): Era | undefined => {
+  const w = getWorld(worldId);
+  if (!w?.eras?.length) return undefined;
+  return w.eras.find(e => e.num === eraNum) ?? w.eras.find(e => e.num === w.defaultEra) ?? w.eras[0];
+};
+
+/** "The Third Aeontide: The Age of Sovereignty" */
+export const eraLabel = (e: Era) => `${e.title}: ${e.name}`;
+
+export const raceInEra = (r: Race, e: Era | undefined) => !e?.races || e.races.includes(r.id);
+export const archetypeInEra = (a: Archetype, e: Era | undefined) => !e?.hiddenArchetypes?.includes(a.id);

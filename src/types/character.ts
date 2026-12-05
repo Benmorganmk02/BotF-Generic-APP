@@ -229,6 +229,8 @@ export interface Character {
   race: string; bodyType: string; age: string;
   /** Picked in the create dialog (see data/worlds.ts): world id, archetype name ("Custom" when freely built), background name. */
   world?: string; archetype?: string; background?: string;
+  /** The era (Aeontide) number picked for a world that has eras (see getEra in data/worlds.ts). Missing = the world's default era. */
+  aeontide?: number;
   /** Caster power option; undefined = innate mana pool only, no magic roll. */
   magicSource?: MagicSource;
   disablingCharacteristics: string; inherentCharacteristics: string;

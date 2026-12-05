@@ -10,6 +10,7 @@ import { useDiceRoll } from '../../context/DiceRollContext';
 import { useCombat, useCombatOptional } from '../../context/CombatContext';
 import { SPELL_POINT_DAMAGE, SPELL_HEAL_PER_MANA } from '../../utils/combat';
 import RollButton from '../dice/RollButton';
+import { getEra } from '../../data/worlds';
 import {
   MAGIC_SCHOOLS, checkStormPrereq, checkDynamicIllusionPrereq,
 } from '../../utils/magicTrees';
@@ -672,6 +673,20 @@ function SchoolPanel({ school, takenIds, canAdd, onTake, onRemove }: {
 }
 
 // ── Main Magic Tab ────────────────────────────────────────────────────────────
+/** A note when the character's Aeontide has little magic (see eras in data/worlds.ts). Nothing is locked: the GM decides. */
+function EraMagicNote() {
+  const { character: c } = useChar();
+  const era = getEra(c.world, c.aeontide);
+  if (!era || era.magic === 'full') return null;
+  return (
+    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-400">
+      {era.magic === 'rare'
+        ? `${era.title}: magic is rare on Aethelphere. Check with your GM before taking spells.`
+        : `${era.title}: magic has all but faded from Aethelphere. Spells are only for characters the GM allows.`}
+    </div>
+  );
+}
+
 export default function MagicTab() {
   const { character: c, setCharacter } = useChar();
   const manaMax = getManaMax(c);
@@ -723,6 +738,7 @@ export default function MagicTab() {
 
   return (
     <div className="p-4 space-y-5">
+      <EraMagicNote />
       <PowerOptionCard />
 
       {/* Mana tracker */}
