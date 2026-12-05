@@ -14,6 +14,7 @@ import { useBattleCombat } from '../../context/BattleCombatContext';
 import { applyHit } from '../../utils/combat';
 import OpponentCounter from '../sheet/OpponentCounter';
 import TurnTracker from '../sheet/TurnTracker';
+import RestPanel from '../sheet/RestPanel';
 import DiceResultModal from '../dice/DiceResultModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -260,6 +261,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
           <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={restore} title="Refill health, stamina and mana to full">
             <HeartPulse className="h-3 w-3" />Restore
           </Button>
+          <RestPanel variant="button" />
           {onDuplicate && (
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={onDuplicate} title="Make copies of this character to track several">
               <Copy className="h-3 w-3" />Copies

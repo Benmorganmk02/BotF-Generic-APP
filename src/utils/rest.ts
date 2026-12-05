@@ -2,18 +2,27 @@ import { Character } from '../types/character';
 import { getStaminaMax, getManaMax, getMagicRollDice, getHPMax } from './mechanics';
 import { computeEffectiveThreshold } from './diceThreshold';
 
-/** The levels of rest. Only the Breather is built so far (it happens by itself when combat ends); Short rest, Long
- * rest, Full rest and Full Restore are being worked out one at a time. */
-export type RestLevel = 'breather';
+/** The levels of rest built so far, being worked out one at a time (Long rest, Full rest and Full Restore come later).
+ *  - Breather: by itself when combat ends. Stamina and mana each get half their roll's successes; health + level.
+ *  - Short rest (1 hour, uninterrupted, no immediate danger): pick stamina or mana; that one gets all its roll's
+ *    successes and the other half; health + 5 × level.
+ * Neither touches injuries or armor (armor repair will be its own action). */
+export type RestLevel = 'breather' | 'short';
+/** Which pool a Short rest focuses on (gets the full successes) */
+export type RestFocus = 'stamina' | 'mana';
 
-/** One d6 pool rolled for a rest: the dice, the successes, and how much it gave back. */
+export const REST_LABELS: Record<RestLevel, string> = { breather: 'Breather', short: 'Short rest' };
+
+/** One d6 pool rolled for a rest: the dice, the successes, and how much it gives back. */
 export interface RestRoll { dice: number[]; successes: number; gained: number }
-export interface BreatherRoll { stamina: RestRoll; mana: RestRoll }
+export interface RestResult { level: RestLevel; focus?: RestFocus; stamina: RestRoll; mana: RestRoll; health: number }
 
-/** Dice rolled for the Breather's stamina roll: the stamina pool (3 + STR + Endurance). */
-export const breatherStaminaDice = (c: Character) => getStaminaMax(c);
-/** Dice rolled for the Breather's mana roll: the magic roll, or the mana pool for someone with no magic roll. */
-export const breatherManaDice = (c: Character) => getMagicRollDice(c) || getManaMax(c);
+/** Dice for a rest's stamina roll: the stamina pool (3 + STR + Endurance). */
+export const restStaminaDice = (c: Character) => getStaminaMax(c);
+/** Dice for a rest's mana roll: the magic roll, or the mana pool for someone with no magic roll. */
+export const restManaDice = (c: Character) => getMagicRollDice(c) || getManaMax(c);
+/** Health a rest gives back: the level for a Breather, 5 × level for a Short rest. */
+export const restHealth = (c: Character, level: RestLevel) => Math.max(0, c.level) * (level === 'short' ? 5 : 1);
 
 function rollPool(n: number): Omit<RestRoll, 'gained'> {
   const dice = Array.from({ length: Math.max(0, n) }, () => Math.floor(Math.random() * 6) + 1);
@@ -21,33 +30,45 @@ function rollPool(n: number): Omit<RestRoll, 'gained'> {
   return { dice, successes: dice.filter(d => d >= t).length };
 }
 
-/** Rolls the Breather's dice. Kept apart from applying it, so the same roll is shown and applied. */
-export function rollBreather(c: Character): BreatherRoll {
-  const s = rollPool(breatherStaminaDice(c));
-  const m = rollPool(breatherManaDice(c));
-  return { stamina: { ...s, gained: Math.floor(s.successes / 2) }, mana: { ...m, gained: Math.floor(m.successes / 2) } };
+/** Rolls a rest's dice. Kept apart from applying it, so the same roll is shown and applied. Half is rounded down. */
+export function rollRest(c: Character, level: RestLevel, focus?: RestFocus): RestResult {
+  const s = rollPool(restStaminaDice(c)), m = rollPool(restManaDice(c));
+  const full = (pool: RestFocus) => level === 'short' && focus === pool;
+  return {
+    level, focus: level === 'short' ? focus : undefined,
+    stamina: { ...s, gained: full('stamina') ? s.successes : Math.floor(s.successes / 2) },
+    mana: { ...m, gained: full('mana') ? m.successes : Math.floor(m.successes / 2) },
+    health: restHealth(c, level),
+  };
 }
 
-/** The Breather, the rest when combat ends (one shared rule for every place combat ends): stamina and mana each get
- * back half the successes of their roll (rounded down), and health gets back the character's level. Injuries and
- * armor are not touched. Values are "what is left" (BotV stores remaining stamina/mana). */
-export function applyBreather(c: Character, roll: BreatherRoll): Character {
+/** Applies a rolled rest (one shared rule for every place a rest happens). Values are "what is left" (BotV stores
+ * remaining stamina/mana). */
+export function applyRest(c: Character, r: RestResult): Character {
   const hpMax = getHPMax(c.level), staMax = getStaminaMax(c), manaMax = getManaMax(c);
   const up = (now: number | undefined, gain: number, max: number) => Math.min(max, Math.max(0, Math.min(max, now ?? 0)) + gain);
   return {
     ...c,
-    hitPoints: { current: up(c.hitPoints?.current, Math.max(0, c.level), hpMax), max: hpMax },
-    stamina: { current: up(c.stamina?.current, roll.stamina.gained, staMax), max: staMax },
-    mana: { current: up(c.mana?.current, roll.mana.gained, manaMax), max: manaMax },
+    hitPoints: { current: up(c.hitPoints?.current, r.health, hpMax), max: hpMax },
+    stamina: { current: up(c.stamina?.current, r.stamina.gained, staMax), max: staMax },
+    mana: { current: up(c.mana?.current, r.mana.gained, manaMax), max: manaMax },
   };
 }
 
-/** Lines describing a Breather (the rolls and what came back), for the End Combat message. */
-export function breatherSummary(before: Character, roll: BreatherRoll): string[] {
-  const after = applyBreather(before, roll);
+/** Lines describing a rest (the rolls and what came back), for its message. */
+export function restSummary(before: Character, r: RestResult): string[] {
+  const after = applyRest(before, r);
   const diff = (k: 'hitPoints' | 'stamina' | 'mana') => after[k].current - Math.min(after[k].max, Math.max(0, before[k]?.current ?? 0));
-  const line = (label: string, r: RestRoll, k: 'stamina' | 'mana') => r.dice.length
-    ? `${label} roll ${r.dice.length}d6 [${r.dice.join(' ')}]: ${r.successes} success${r.successes === 1 ? '' : 'es'}, +${diff(k)} ${label.toLowerCase()}${diff(k) < r.gained ? ' (full)' : ''}`
-    : `No ${label.toLowerCase()} roll`;
-  return [line('Stamina', roll.stamina, 'stamina'), line('Mana', roll.mana, 'mana'), `+${diff('hitPoints')} health (level ${before.level})`];
+  const line = (label: string, roll: RestRoll, k: RestFocus) => {
+    if (!roll.dice.length) return `No ${k} roll`;
+    const share = r.focus === k ? 'all' : 'half';
+    return `${label} roll ${roll.dice.length}d6 [${roll.dice.join(' ')}]: ${roll.successes} success${roll.successes === 1 ? '' : 'es'}, ${share} back: +${diff(k)} ${k}${diff(k) < roll.gained ? ' (full)' : ''}`;
+  };
+  const hpWhy = r.level === 'short' ? `5 × level ${before.level}` : `level ${before.level}`;
+  return [line('Stamina', r.stamina, 'stamina'), line('Mana', r.mana, 'mana'), `+${diff('hitPoints')} health (${hpWhy})`];
 }
+
+// The Breather, used by End Combat everywhere combat ends
+export const rollBreather = (c: Character) => rollRest(c, 'breather');
+export const applyBreather = applyRest;
+export const breatherSummary = restSummary;
