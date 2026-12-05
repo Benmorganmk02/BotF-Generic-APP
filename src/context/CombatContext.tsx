@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useChar } from './CharacterContext';
 import type { Character } from '../types/character';
 import { getReactionCount, ACTIONS_PER_TURN } from '../utils/mechanics';
-import { applyEndCombatRest } from '../utils/rest';
+import { rollBreather, applyBreather, breatherSummary } from '../utils/rest';
 import { multiTargetPenalty } from '../utils/multiTarget';
 
 /** Table-state shared by everything on the sheet: how many opponents the character is fighting, and the
@@ -91,17 +91,19 @@ export function CombatProvider({ children, onTurnStart }: { children: ReactNode;
   const endCombat = () => {
     if (!inCombat) return;
     const hadBerzerk = character.berzerkActive;
-    const rest = applyEndCombatRest(character);
+    // the Breather: roll once, then show and apply that same roll
+    const roll = rollBreather(character);
+    const rest = breatherSummary(character, roll);
     setCharacter(p => {
       const ended = p.berzerkActive ? { ...p, berzerkActive: false, berzerkRound: 0 } : p;
-      return applyEndCombatRest(ended).character;
+      return applyBreather(ended, roll);
     });
     setInCombat(false);
     setTurn(1);
     refill();
     const lines = [
       ...(hadBerzerk ? ['Berzerk ended: all accumulated injuries and damage are now applied.'] : []),
-      ...(rest.summary.length ? [`Breather: ${rest.summary.join(', ')}.`] : ['Breather: nothing needed restoring.']),
+      `Breather: ${rest.join('. ')}.`,
     ];
     toast.info('Combat ended', { description: lines.join(' '), duration: 7000 });
   };

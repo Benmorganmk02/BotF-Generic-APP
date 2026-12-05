@@ -14,11 +14,10 @@ import { useBattleCombat } from '../../context/BattleCombatContext';
 import { applyHit } from '../../utils/combat';
 import OpponentCounter from '../sheet/OpponentCounter';
 import TurnTracker from '../sheet/TurnTracker';
-import RestPanel from '../sheet/RestPanel';
 import DiceResultModal from '../dice/DiceResultModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ChevronDown, ChevronRight, Copy, ExternalLink, Minus, Plus, Swords } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, ExternalLink, HeartPulse, Minus, Plus, Swords } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { usePersistedState } from '../../utils/usePersistedState';
 import { NpcMagic, NpcAbilities, NpcArmor, NpcSkills, ReactionsPanel } from './NpcTabs';
@@ -79,7 +78,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   turnSignal?: string;
   /** Changes each time a new round starts in the turn order: actions, reactions and walking come back. */
   roundSignal?: string;
-  /** Set once the map's combat ends (its start time): a card that was in that combat ends its own (armor refills). */
+  /** Set once the map's combat ends (its start time): a card that was in that combat ends its own (its Breather is rolled). */
   endSignal?: string;
   /** NPC cards (the GM's) are amber; a player's own active character is the primary colour. */
   accent?: 'npc' | 'player';
@@ -222,6 +221,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   // +/- adjust the latest value, so quick repeated clicks all count
   const adjust = (key: 'hitPoints' | 'stamina' | 'mana', max: number) => (delta: number) =>
     setCharacter(p => ({ ...p, [key]: { current: Math.max(0, Math.min(max, p[key].current + delta)), max } }));
+  const restore = () => { setHP(hpMax); setSta(staMax); setMana(manaMax); };
 
   // Opening the sheet waits for any pending save, so the sheet loads what you just changed
   const openSheet = async () => { await persistRef.current(); if (inFlight.current) await inFlight.current; onOpenSheet(); };
@@ -257,7 +257,9 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
         </div>
         {!collapsed && <div className="flex items-center gap-2 flex-wrap">
           <span className={`text-[11px] ${status === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} aria-live="polite">{statusLabel}</span>
-          <RestPanel variant="button" />
+          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={restore} title="Refill health, stamina and mana to full">
+            <HeartPulse className="h-3 w-3" />Restore
+          </Button>
           {onDuplicate && (
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={onDuplicate} title="Make copies of this character to track several">
               <Copy className="h-3 w-3" />Copies
@@ -335,7 +337,7 @@ function TurnStarter({ id, signal, endSignal, actSignal, onAct }: { id: string; 
     setHandled(signal);
     if (inCombat) newTurn(); else startCombat();
   }, [signal]); // eslint-disable-line react-hooks/exhaustive-deps
-  // the map's combat ended: a card that was in it ends its own combat too (its armor refills)
+  // the map's combat ended: a card that was in it ends its own combat too (its Breather is rolled)
   useEffect(() => {
     if (!endSignal || !handled.startsWith(`${endSignal}:`)) return;
     setHandled(`ended:${endSignal}`);

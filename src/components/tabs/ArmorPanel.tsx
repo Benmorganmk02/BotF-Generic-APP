@@ -34,7 +34,7 @@ export default function ArmorPanel() {
     <div className="p-4 space-y-5">
       {worn > 0 && (
         <div className="flex items-center gap-2 flex-wrap rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-          <span className="text-amber-400 font-semibold flex-1">Hits wore {worn} armor point{worn === 1 ? '' : 's'} off. It all comes back when combat ends.</span>
+          <span className="text-amber-400 font-semibold flex-1">Hits wore {worn} armor point{worn === 1 ? '' : 's'} off. It stays worn down until it is repaired (armor repair is its own action, coming later).</span>
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setCharacter(p => ({ ...p, armor: refillArmor(p) }))}>Refill armor now</Button>
         </div>
       )}
@@ -72,7 +72,7 @@ export default function ArmorPanel() {
                             onChange={e => updateValue(layer, slot, e.target.value)}
                             onFocus={e => e.target.select()}
                             className="h-7 text-xs px-1.5 w-full text-center"
-                            title={piece.full !== undefined ? `Worn down from ${piece.full} (comes back when combat ends)` : undefined}
+                            title={piece.full !== undefined ? `Worn down from ${piece.full} (stays worn until repaired)` : undefined}
                           />
                           {piece.full !== undefined && <span className="text-[10px] text-amber-400 whitespace-nowrap">/{piece.full}</span>}
                           <Button

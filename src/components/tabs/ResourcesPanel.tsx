@@ -58,8 +58,8 @@ export default function ResourcesPanel() {
         <p className="text-xs text-muted-foreground">Magic roll: {magicRollFormula(c)}</p>
       </div>
 
-      {/* Rests: Breather at End Combat, then Short / Long / Full rest / Full Restore */}
-      <RestPanel variant="card" />
+      {/* Rests: the Breather at End Combat (the other rests come later) */}
+      <RestPanel />
 
       {/* Berzerk toggle — only shows when ability is taken */}
       <BerzerkPanel />

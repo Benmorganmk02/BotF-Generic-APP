@@ -85,7 +85,7 @@ export function applyArmorDegrade(c: Character, target: ArmorDegradeTarget, poin
   };
 }
 
-/** Armor is a resource: every piece worn down by hits gets its points back (combat ended, or Refill armor). */
+/** Armor is a resource: every piece worn down by hits gets its points back (the Refill armor now button). */
 export function refillArmor(c: Character): Character['armor'] {
   const out = { ...c.armor } as Character['armor'];
   for (const layer of ARMOR_LAYERS) {
