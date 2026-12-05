@@ -133,19 +133,18 @@ export const WORLDS: World[] = [
   },
   {
     id: 'malconia', name: 'Malconia', archetypes: [], races: [], backgrounds: [],
-    // The Ages of Malconia (Amdrick, 2026-12-05). The Second Age is split into four Ages of Glory, each pickable on its
+    // The Ages of Malconia (Amdrick, 2026-12-05): each age's number, its name, and other names it is called by. The Second Ages are split into four Ages of Glory, each pickable on its
     // own. Era numbers are ids, not positions: 10, 21-24, 30, 40, 50, so sub-ages can be added later (e.g. to the Veil
     // Ages) without changing what older saves point to. Magic is 'full' in every age until told otherwise.
     eras: [
-      { num: 10, title: 'The First Age', name: 'The First Book of the Great Chronicle', magic: 'full',
-        summary: 'The First of the Great Chronicle.' },
+      { num: 10, title: 'The First Age', name: 'The First of the Great Chronicle', magic: 'full',
+        summary: 'Also called the First Book of the Great Chronicle.' },
       ...[1, 2, 3, 4].map(n => ({
-        num: 20 + n, title: `The Second Age (Glory ${['I', 'II', 'III', 'IV'][n - 1]})`,
+        num: 20 + n, title: `The Second Ages (Glory ${['I', 'II', 'III', 'IV'][n - 1]})`,
         name: `The Age of Glory ${['I', 'II', 'III', 'IV'][n - 1]}`, magic: 'full' as const,
-        label: `The Second Age: The Age of Glory ${['I', 'II', 'III', 'IV'][n - 1]}`,
-        summary: `The Second Age is the Ages of Glory, told in four parts. This is the ${['first', 'second', 'third', 'fourth'][n - 1]}.`,
+        label: `The Second Ages: The Age of Glory ${['I', 'II', 'III', 'IV'][n - 1]}`,
       })),
-      { num: 30, title: 'The Third Age', name: 'The Veil Ages', magic: 'full', summary: 'The Veil Chapter.' },
+      { num: 30, title: 'The Third Ages', name: 'The Veil Chapter', magic: 'full', summary: 'Also called the Veil Ages.' },
       // "Fourth Book of the Great Chronicle" is a placeholder name (Amdrick).
       { num: 40, title: 'The Fourth Age', name: 'The Fourth Book of the Great Chronicle', magic: 'full' },
       { num: 50, title: 'The Fifth Age', name: 'The Age of Recovery', magic: 'full' },
