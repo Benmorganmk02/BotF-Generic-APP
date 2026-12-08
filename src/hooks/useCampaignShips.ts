@@ -103,7 +103,7 @@ export function useCampaignShips(campaignId: string | undefined, opts?: { onHit?
     return () => { unsubscribe(); ch.close(); channel.current = null; window.clearInterval(timer); };
   }, [campaignId, refresh, logRequest, logAnswer, logHit]);
 
-  /** Ask whoever runs the target to roll its Maneuvering; their answer arrives in `answers` under the returned id. */
+  /** Ask whoever runs the target to roll its Sublight Maneuvering; their answer arrives in `answers` under the returned id. */
   const requestDefense = useCallback((attacker: { id: string; name: string }, target: { id: string; name: string }): string => {
     const attackId = newId();
     const req: DefenseRequest = { attackId, attackerShipId: attacker.id, attackerName: attacker.name, targetShipId: target.id, targetName: target.name, senderId: userId };

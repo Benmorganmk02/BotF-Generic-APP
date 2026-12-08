@@ -283,7 +283,7 @@ export function computeAttack(s: Ship, input: { ourManeuvering: number; targetMa
 // ── Position: the campaign's space map (2D, no grid), movement, range and firing arcs ──
 /** The space map's size in map units. One unit is one speed unit, the same unit as an engine's Max speed, and weapon ranges use it too. */
 export const SPACE_MAP = { width: 600, height: 400, grid: 50 };
-/** PLACEHOLDER: degrees a ship may turn in a round for each Maneuvering success. */
+/** PLACEHOLDER: degrees a ship may turn in a round for each Sublight Maneuvering success. */
 export const TURN_PER_SUCCESS = 5;
 /** A weapon's firing arc when none is set (Amdrick 2026-12-05: about 10°, straight ahead). 360 = a turret that fires any way. */
 export const DEFAULT_FIRING_ARC = 10;
@@ -372,8 +372,8 @@ export function attackArc(attacker: { x: number; y: number }, target: ShipMapPos
   return off <= 45 ? 'front' : off >= 135 ? 'behind' : 'side';
 }
 
-/** Is the pilot's Piloting vocation added to the Maneuvering roll (the test version)? */
-export const isPilotingAddedToManeuvering = (s: Ship) => { const b = s.operatorBonus?.maneuvering; return !!b && b.kind === 'vocation' && b.key.toLowerCase() === 'piloting'; };
+/** Is the pilot's Piloting vocation added to the Sublight Maneuvering roll (the test version)? */
+export const isPilotingAddedToManeuvering = (s: Ship) => { const b = s.operatorBonus?.sublightManeuvering; return !!b && b.kind === 'vocation' && b.key.toLowerCase() === 'piloting'; };
 
 /** Reactor points put into the engine modules this turn. */
 export const getEnginePower = (s: Ship) => (s.modules ?? []).filter(m => m.category === 'engine').reduce((t, m) => t + (m.rp ?? 0), 0);
@@ -383,13 +383,13 @@ export function getEngineOutput(s: Ship): { acceleration: number; speed: number;
   const sum = (key: string, scaled: boolean) => engines.reduce((t, m) => t + Math.max(0, getModuleOption(m, key)) * (scaled ? getEffectivePoints(m) * ENGINE_POINT_SHARE : 1), 0);
   return { acceleration: sum('acceleration', true), speed: sum('maxSpeed', true), maxAcceleration: sum('acceleration', false), maxSpeed: sum('maxSpeed', false) };
 }
-/** The Maneuvering roll is divided by half of the engines' power (their reactor points). With 2 points or fewer nothing is lost
+/** The Sublight Maneuvering roll is divided by half of the engines' power (their reactor points). With 2 points or fewer nothing is lost
  * (PLACEHOLDER reading: a divisor below 1 would make the roll better, so it stops at 1). */
 export const getManeuverDivisor = (s: Ship) => Math.max(1, getEnginePower(s) / 2);
 
 /** Dice for an active skill roll: 3 + attribute + skill, never below 3d6 (the same as a character's skill roll). */
 export function shipSkillDice(s: Ship, k: ShipSkillKey): number {
-  return Math.max(3, 3 + effShipAttr(s, SHIP_SKILLS[k].attr) + effShipSkill(s, k) + (getOperatorBonus(s, k)?.bonus ?? 0) + (k === 'aetherNavigation' ? getStarChartBonus(s)?.bonus ?? 0 : 0));
+  return Math.max(3, 3 + effShipAttr(s, SHIP_SKILLS[k].attr) + effShipSkill(s, k) + (getOperatorBonus(s, k)?.bonus ?? 0) + (k === 'hyperdriveNavComp' ? getNavcompBonus(s)?.bonus ?? 0 : 0));
 }
 /** The skill's rating: 3 + attribute + skill. A passive stat is read as this number. */
 export function shipSkillRating(s: Ship, k: ShipSkillKey): number {
@@ -397,7 +397,7 @@ export function shipSkillRating(s: Ship, k: ShipSkillKey): number {
 }
 /** A low combined stat makes a roll harder (0 normal, 1: 5+, 2: 6 only, or an automatic failure), as for characters. */
 export function shipSkillDisadv(s: Ship, k: ShipSkillKey): 0 | 1 | 2 | 'auto-fail' {
-  const combined = effShipAttr(s, SHIP_SKILLS[k].attr) + effShipSkill(s, k) + (getOperatorBonus(s, k)?.bonus ?? 0) + (k === 'aetherNavigation' ? getStarChartBonus(s)?.bonus ?? 0 : 0);
+  const combined = effShipAttr(s, SHIP_SKILLS[k].attr) + effShipSkill(s, k) + (getOperatorBonus(s, k)?.bonus ?? 0) + (k === 'hyperdriveNavComp' ? getNavcompBonus(s)?.bonus ?? 0 : 0);
   if (combined <= -5) return 'auto-fail';
   if (combined <= -3) return 2;
   if (combined <= -1) return 1;
@@ -604,16 +604,16 @@ export function endTurn(s: Ship): { ship: Ship; note: string | null } {
   return { ship: withDefaultReactorPoints(clearModuleRp({ ...s, shields })), note };
 }
 
-/** The Star chart module multiplies the dice the operator's vocation (Navigation by default) adds to the Aether Navigation roll. The operator is
- * the module's own crew, else the copilot, else the pilot. Null when there is no Star chart module or nobody to operate it. */
-export function getStarChartBonus(s: Ship): { bonus: number; who: string; source: string; vocation: string; multiplier: number; missing?: boolean } | null {
-  const nav = (s.modules ?? []).find(m => m.category === 'starchart');
+/** The NavComp module multiplies the dice the operator's vocation (Navcomp by default) adds to the Hyperdrive NavComp roll. The operator is
+ * the module's own crew, else the copilot, else the pilot. Null when there is no NavComp module or nobody to operate it. */
+export function getNavcompBonus(s: Ship): { bonus: number; who: string; source: string; vocation: string; multiplier: number; missing?: boolean } | null {
+  const nav = (s.modules ?? []).find(m => m.category === 'navcomp');
   if (!nav) return null;
-  const multiplier = getModuleOption(nav, 'chartMultiplier', 1);
-  const vocation = nav.vocation?.trim() || 'Navigation';
+  const multiplier = getModuleOption(nav, 'navMultiplier', 1);
+  const vocation = nav.vocation?.trim() || 'Navcomp';
   const astro = (s.modules ?? []).find(m => m.category === 'copilot' && m.crew);
   const ref = nav.crew ?? astro?.crew ?? getStationCharacter(s, 'pilot').ref;
-  const source = nav.crew ? 'Star chart crew' : astro?.crew ? 'copilot' : 'pilot';
+  const source = nav.crew ? 'NavComp crew' : astro?.crew ? 'copilot' : 'pilot';
   const character = ref ? getLocalCharacter(ref.characterId) ?? undefined : undefined;
   if (!ref || !character) return null;
   const voc = character.proficiencies.find(p => p.profType === 'vocation' && p.name.toLowerCase() === vocation.toLowerCase());

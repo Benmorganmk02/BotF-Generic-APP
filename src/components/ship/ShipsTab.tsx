@@ -139,7 +139,7 @@ export default function ShipsTab() {
                 <SelectContent>{SHIP_LEVELS.map(l => <SelectItem key={l.value} value={String(l.value)}>{l.label}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="space-y-1"><Label>Class</Label><Input value={shipClass} onChange={e => setShipClass(e.target.value)} placeholder="Corvette, freighter, fighter..." onKeyDown={e => { if (e.key === 'Enter') void handleCreate(); }} /></div>
+            <div className="space-y-1"><Label>Class</Label><Input value={shipClass} onChange={e => setShipClass(e.target.value)} placeholder="Corvette, light freighter, starfighter..." onKeyDown={e => { if (e.key === 'Enter') void handleCreate(); }} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>

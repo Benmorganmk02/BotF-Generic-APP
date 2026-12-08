@@ -63,17 +63,17 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
     else if (currentRoll.label.startsWith(THEIR_LABEL_PREFIX)) { setTheirs(currentRoll.successes); setAsked(null); }
   }, [currentRoll]);
 
-  const manDice = shipSkillDice(ship, 'maneuvering');
-  const manDisadv = shipSkillDisadv(ship, 'maneuvering');
+  const manDice = shipSkillDice(ship, 'sublightManeuvering');
+  const manDisadv = shipSkillDisadv(ship, 'sublightManeuvering');
   const tgtDice = shipSkillDice(ship, 'targetingComputers');
   const tgtDisadv = shipSkillDisadv(ship, 'targetingComputers');
   const divisor = getManeuverDivisor(ship);
   // the pilot's vocations (any, including ones you built yourself) can be added to the maneuvering roll
   const { character: pilotChar } = getStationCharacter(ship, 'pilot');
   const vocations = (pilotChar?.proficiencies ?? []).filter(p => p.profType === 'vocation');
-  const setup = ship.operatorBonus?.maneuvering;
+  const setup = ship.operatorBonus?.sublightManeuvering;
   const vocValue = setup?.kind === 'vocation' ? setup.key : setup ? '__other__' : '__none__';
-  const op = getOperatorBonus(ship, 'maneuvering');
+  const op = getOperatorBonus(ship, 'sublightManeuvering');
   // Position: read from the space map when both ships are on it, otherwise picked by hand
   const [pickBearing, setPickBearing] = useState('0');
   const [pickDist, setPickDist] = useState('');
@@ -97,7 +97,7 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
   const askTarget = () => {
     if (!campaign || !target) return;
     setAsked(campaign.api.requestDefense({ id: campaign.selfId, name: ship.name || 'A ship' }, { id: target.id, name: target.name }));
-    toast.info(`Asked ${target.isMine ? 'you' : target.ownerEmail || 'its owner'} to roll ${target.name}'s Maneuvering.`, { description: 'It shows on their campaign page or ship sheet. The GM can answer too.' });
+    toast.info(`Asked ${target.isMine ? 'you' : target.ownerEmail || 'its owner'} to roll ${target.name}'s Sublight Maneuvering.`, { description: 'It shows on their campaign page or ship sheet. The GM can answer too.' });
   };
   const fire = async () => {
     if (!campaign || !target || totalDamage <= 0 || selfDestroyed) return;
@@ -111,14 +111,14 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
     } finally { setFiring(false); }
   };
   const tShip = target?.ship;
-  const tDice = tShip ? shipSkillDice(tShip, 'maneuvering') : 0;
-  const tDisadv = tShip ? shipSkillDisadv(tShip, 'maneuvering') : 0;
+  const tDice = tShip ? shipSkillDice(tShip, 'sublightManeuvering') : 0;
+  const tDisadv = tShip ? shipSkillDisadv(tShip, 'sublightManeuvering') : 0;
   const tDivisor = tShip ? getManeuverDivisor(tShip) : 1;
 
   const chooseVocation = (v: string) => setShip(p => {
     const next = { ...p.operatorBonus };
-    if (v === '__none__') delete next.maneuvering;
-    else if (v !== '__other__') next.maneuvering = { kind: 'vocation', key: v };
+    if (v === '__none__') delete next.sublightManeuvering;
+    else if (v !== '__other__') next.sublightManeuvering = { kind: 'vocation', key: v };
     return { ...p, operatorBonus: next };
   });
 
@@ -134,7 +134,7 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
           <div className="min-w-0 flex-1">
             <h3 className="font-bold text-foreground text-sm">Vocation added to maneuvering</h3>
             <p className="text-[11px] text-muted-foreground">
-              Pick one of the pilot's vocations (a Piloting vocation you built yourself works) to add to the Maneuvering roll. It is the same choice as under Subsystems, Maneuvering.{' '}
+              Pick one of the pilot's vocations (a Piloting vocation you built yourself works) to add to the Sublight Maneuvering roll. It is the same choice as under Subsystems, Sublight Maneuvering.{' '}
               {!pilotChar ? 'Connect a pilot (or captain) on the Info tab first.' : op ? `Right now it adds +${op.bonus} dice from ${op.who} (${op.from}).` : vocations.length === 0 ? `${pilotChar.name} has no vocations yet.` : ''}
             </p>
           </div>
@@ -169,7 +169,7 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
               <span className="text-[11px] font-medium text-primary">Roll</span>
               {manDisadv !== 'auto-fail' && <RollButton label={MANEUVER_LABEL} diceCount={manDice} size="sm" inherentDisadvLvl={manDisadv as number} extras={{ inherentDisadvLvl: manDisadv as number, ...(divisor > 1 ? { successDivisor: divisor } : {}) }} />}
             </div>
-            <p className="text-[10px] text-muted-foreground">{manDice}d6 (Maneuvering){getEnginePower(ship) > 0 && divisor > 1 ? `, divided by ${divisor} for the engines` : ''}</p>
+            <p className="text-[10px] text-muted-foreground">{manDice}d6 (Sublight Maneuvering){getEnginePower(ship) > 0 && divisor > 1 ? `, divided by ${divisor} for the engines` : ''}</p>
           </div>
           <div className="space-y-1">
             <div className="text-xs font-medium text-foreground">2. Target's maneuvering</div>
@@ -194,14 +194,14 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
               <>
                 <p className="text-[10px] text-muted-foreground">
                   {asked && !answer ? 'Waiting for their roll… ' : answer ? `${answer.by || 'They'} rolled ${answer.successes}. ` : ''}
-                  {target.name}: {tDice}d6 Maneuvering{tDivisor > 1 ? `, divided by ${tDivisor} for its engines` : ''}.{target.canEdit ? ' You run this ship too, so you can roll for it.' : ''}
+                  {target.name}: {tDice}d6 Sublight Maneuvering{tDivisor > 1 ? `, divided by ${tDivisor} for its engines` : ''}.{target.canEdit ? ' You run this ship too, so you can roll for it.' : ''}
                 </p>
                 <p className="text-[10px] text-muted-foreground">
                   Shields {Math.round(getShieldsNow(tShip)).toLocaleString()}/{getShieldMax(tShip).toLocaleString()} · Hull {Math.round(getHullNow(tShip)).toLocaleString()}/{getHullIntegrityMax(tShip).toLocaleString()} · Structure {Math.round(getStructureNow(tShip)).toLocaleString()}/{getStructuralIntegrityMax(tShip).toLocaleString()}
                 </p>
               </>
             ) : (
-              <p className="text-[10px] text-muted-foreground">{campaign ? 'Pick a ship, then roll for it or ask its side to roll (or type it in).' : 'Their Maneuvering roll (type it in). Add the ship to a campaign to fight other ships there.'}</p>
+              <p className="text-[10px] text-muted-foreground">{campaign ? 'Pick a ship, then roll for it or ask its side to roll (or type it in).' : 'Their Sublight Maneuvering roll (type it in). Add the ship to a campaign to fight other ships there.'}</p>
             )}
           </div>
           <div className="space-y-1">

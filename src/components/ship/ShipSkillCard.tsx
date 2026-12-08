@@ -4,7 +4,7 @@ import { SKILL_LABELS } from '../../types/character';
 import type { SkillKey } from '../../types/character';
 import {
   MAX_SHIP_SKILL, MIN_SHIP_SKILL, effShipAttr, effShipSkill, getShipAvailSkillPts, shipStatChangeCost, shipCostToLevel,
-  shipSkillDice, shipSkillRating, shipSkillDisadv, getOperatorBonus, getStarChartBonus, getEnginePower, getManeuverDivisor, getStationCharacter, moduleBonus,
+  shipSkillDice, shipSkillRating, shipSkillDisadv, getOperatorBonus, getNavcompBonus, getEnginePower, getManeuverDivisor, getStationCharacter, moduleBonus,
 } from '../../utils/shipData';
 import StatModifier from '../sheet/StatModifier';
 import RollButton from '../dice/RollButton';
@@ -15,7 +15,7 @@ import { ChevronUp, ChevronDown } from 'lucide-react';
 
 const SKILL_KEYS = Object.keys(SKILL_LABELS) as SkillKey[];
 
-/** The engines' power divides the Maneuvering roll: shown on that skill. */
+/** The engines' power divides the Sublight Maneuvering roll: shown on that skill. */
 function EngineDragRow() {
   const { ship } = useShip();
   const power = getEnginePower(ship);
@@ -28,14 +28,14 @@ function EngineDragRow() {
   );
 }
 
-/** The Star chart module's multiplier on its operator's vocation, shown on the Aether Navigation skill. */
-function StarChartRow() {
+/** The NavComp module's multiplier on its operator's vocation, shown on the Hyperdrive NavComp skill. */
+function NavcompRow() {
   const { ship } = useShip();
-  const nb = getStarChartBonus(ship);
+  const nb = getNavcompBonus(ship);
   if (!nb) return null;
   return (
     <div className="rounded border border-border/60 bg-muted/20 px-2 py-1.5 text-[11px] text-muted-foreground">
-      Star chart module: {nb.missing
+      NavComp module: {nb.missing
         ? `${nb.who} (${nb.source}) has no vocation called "${nb.vocation}".`
         : `+${nb.bonus} dice from ${nb.who} (${nb.source}), ${nb.vocation} × ${nb.multiplier}`}
     </div>
@@ -130,7 +130,7 @@ export default function ShipSkillCard({ skillKey }: { skillKey: ShipSkillKey }) 
                 <div className="flex items-center gap-1 justify-end">
                   <span className="text-sm font-semibold text-foreground">{dice}d6</span>
                   {disadv > 0 && <span className="text-xs font-medium text-destructive">Dis{disadv}</span>}
-                  <RollButton label={`${def.label} (${ship.name || 'Ship'})`} diceCount={dice} size="sm" inherentDisadvLvl={disadv as number} extras={{ inherentDisadvLvl: disadv as number, ...(skillKey === 'maneuvering' ? { successDivisor: getManeuverDivisor(ship) } : {}) }} />
+                  <RollButton label={`${def.label} (${ship.name || 'Ship'})`} diceCount={dice} size="sm" inherentDisadvLvl={disadv as number} extras={{ inherentDisadvLvl: disadv as number, ...(skillKey === 'sublightManeuvering' ? { successDivisor: getManeuverDivisor(ship) } : {}) }} />
                 </div>
                 <div className="text-xs text-muted-foreground">3 {sign(effA)} {sign(effS)}{op ? ` ${sign(op.bonus)} crew` : ''}</div>
               </>
@@ -141,8 +141,8 @@ export default function ShipSkillCard({ skillKey }: { skillKey: ShipSkillKey }) 
         <p className="text-[11px] text-muted-foreground leading-snug">{def.summary}</p>
         {fromModules !== 0 && <p className="text-[11px] text-teal-400">Modules {sign(fromModules)}</p>}
         {def.kind === 'active' && <OperatorRow skillKey={skillKey} />}
-        {skillKey === 'aetherNavigation' && <StarChartRow />}
-        {skillKey === 'maneuvering' && <EngineDragRow />}
+        {skillKey === 'hyperdriveNavComp' && <NavcompRow />}
+        {skillKey === 'sublightManeuvering' && <EngineDragRow />}
         <StatModifier value={mod} onChange={setMod} label="Mod" />
       </div>
     </div>

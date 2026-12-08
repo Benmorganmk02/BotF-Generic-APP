@@ -1,13 +1,13 @@
 /** Ship sheets. A ship has six attributes, each with two skills (the same attribute + skill shape as a character sheet).
  * A "passive" stat is a rating that sets what the ship can do; an "active" skill is rolled: 3 + attribute + skill d6,
- * like a character's skill roll. (Ported from the companion app; rules first given 7/9/2025.) */
+ * like a character's skill roll. */
 
 export type ShipAttrKey = 'hul' | 'strc' | 'rctr' | 'prop' | 'snsr' | 'comm';
 export type ShipSkillKey =
   | 'hullReinforcement' | 'hullRepair'
   | 'stressTolerance' | 'scannerDisruption'
   | 'weaponsSystems' | 'shieldSystems'
-  | 'maneuvering' | 'aetherNavigation'
+  | 'sublightManeuvering' | 'hyperdriveNavComp'
   | 'sensorIdentification' | 'targetingComputers'
   | 'ecm' | 'signalEncryption';
 
@@ -28,7 +28,7 @@ export const SHIP_ATTRIBUTE_INFO: Record<ShipAttrKey, ShipAttrInfo> = {
     summary: 'Reactor-based stats. How much power (reactor points) the ship generates each turn.',
   },
   prop: {
-    abbr: 'PROP', full: 'Propulsion', skills: ['maneuvering', 'aetherNavigation'],
+    abbr: 'PROP', full: 'Propulsion', skills: ['sublightManeuvering', 'hyperdriveNavComp'],
     summary: 'Propulsion-based stats. How much power (reactor points) can go to the propulsion systems each turn.',
   },
   snsr: {
@@ -37,7 +37,7 @@ export const SHIP_ATTRIBUTE_INFO: Record<ShipAttrKey, ShipAttrInfo> = {
   },
   comm: {
     abbr: 'COMM', full: 'Comms', skills: ['signalEncryption', 'ecm'],
-    summary: 'Comms-based stats. Range and level of the comm equipment: intrasystem comms, displays, intersystem comms, long-range relays, the connection to distant worlds.',
+    summary: 'Comms-based stats. Range and level of the comm equipment: intrasystem comms, displays, intersystem comms, the long-range transmitter.',
   },
 };
 
@@ -51,8 +51,8 @@ export const SHIP_SKILLS: Record<ShipSkillKey, ShipSkillDef> = {
   hullReinforcement: { key: 'hullReinforcement', label: 'Hull Reinforcement', attr: 'hul', kind: 'passive', summary: 'How effective the hull is against damage.' },
   weaponsSystems: { key: 'weaponsSystems', label: 'Weapons Systems', attr: 'rctr', kind: 'passive', summary: 'How much power (reactor points) can be given to the weapons systems each turn.' },
   shieldSystems: { key: 'shieldSystems', label: 'Shield Systems', attr: 'rctr', kind: 'passive', summary: 'How much power (reactor points) can be given to the shield systems each turn.' },
-  maneuvering: { key: 'maneuvering', label: 'Maneuvering', attr: 'prop', kind: 'active', summary: 'Dodge rolls, evasive actions and close-in navigation: minefields, asteroid fields, fleet combat.' },
-  aetherNavigation: { key: 'aetherNavigation', label: 'Aether Navigation', attr: 'prop', kind: 'active', summary: 'Precision of aether jumps: how close to something you can arrive. Coming out of the aether between two other ships takes a very skilled navigator and a fine star chart.' },
+  sublightManeuvering: { key: 'sublightManeuvering', label: 'Sublight Maneuvering', attr: 'prop', kind: 'active', summary: 'Dodge rolls, evasive actions and close-in navigation: minefields, asteroid fields, fleet combat.' },
+  hyperdriveNavComp: { key: 'hyperdriveNavComp', label: 'Hyperdrive NavComp', attr: 'prop', kind: 'active', summary: 'Precision of jumps: how close to something you can jump. Coming out of hyperspace between two other ships takes a very skilled navigator and a powerful NavComp.' },
   sensorIdentification: { key: 'sensorIdentification', label: 'Sensor Identification', attr: 'snsr', kind: 'active', summary: 'How well the sensors identify an object: ship, ship class, manufacturer, friend-or-foe identifiers.' },
   targetingComputers: { key: 'targetingComputers', label: 'Targeting Computers', attr: 'snsr', kind: 'active', summary: 'Precision weapon targeting: hitting specific systems, accuracy and so on.' },
   signalEncryption: { key: 'signalEncryption', label: 'Signal Encryption', attr: 'comm', kind: 'active', summary: 'Ability to send encrypted transmissions.' },
@@ -93,7 +93,7 @@ export const SHIP_STATION_LABELS: Record<ShipStation, string> = { captain: 'Capt
 /** Which station makes each active roll (the pilot flies, the captain does the rest). */
 export const SHIP_SKILL_STATION: Record<ShipSkillKey, ShipStation> = {
   hullReinforcement: 'captain', hullRepair: 'captain', stressTolerance: 'captain', scannerDisruption: 'captain',
-  weaponsSystems: 'captain', shieldSystems: 'captain', maneuvering: 'pilot', aetherNavigation: 'pilot',
+  weaponsSystems: 'captain', shieldSystems: 'captain', sublightManeuvering: 'pilot', hyperdriveNavComp: 'pilot',
   sensorIdentification: 'captain', targetingComputers: 'captain', ecm: 'captain', signalEncryption: 'captain',
 };
 /** How a station's character adds to a ship roll: a character skill (attribute + skill) or one of their vocations (by name).
@@ -124,13 +124,13 @@ export type SlotOp =
 export interface ModuleSlot { id: string; size: ModuleSize }
 
 export type ModuleCategory =
-  | 'weapon' | 'engine' | 'reactor' | 'aetherdrive' | 'starchart' | 'copilot' | 'shield' | 'cloak' | 'sensors' | 'targeting' | 'comms' | 'armor' | 'cargo' | 'other';
+  | 'weapon' | 'engine' | 'reactor' | 'hyperdrive' | 'navcomp' | 'copilot' | 'shield' | 'cloak' | 'sensors' | 'targeting' | 'comms' | 'armor' | 'cargo' | 'other';
 export const MODULE_CATEGORIES: { key: ModuleCategory; label: string; crewRole: string }[] = [
   { key: 'weapon', label: 'Weapon', crewRole: 'Gunner' },
   { key: 'engine', label: 'Engine', crewRole: 'Engineer' },
   { key: 'reactor', label: 'Reactor', crewRole: 'Engineer' },
-  { key: 'aetherdrive', label: 'Aether drive', crewRole: 'Navigator' },
-  { key: 'starchart', label: 'Star chart', crewRole: 'Navigator' },
+  { key: 'hyperdrive', label: 'Hyperdrive', crewRole: 'Navigator' },
+  { key: 'navcomp', label: 'NavComp', crewRole: 'Navigator' },
   { key: 'copilot', label: 'Copilot seat', crewRole: 'Copilot' },
   { key: 'shield', label: 'Shield generator', crewRole: 'Shield operator' },
   { key: 'cloak', label: 'Cloaking device', crewRole: 'Operator' },
@@ -159,12 +159,12 @@ export const MODULE_OPTIONS: Partial<Record<ModuleCategory, ModuleOptionDef[]>> 
     { key: 'maxSpeed', label: 'Max speed (units)', decimal: true, hint: "The most speed this engine reaches. Each reactor point put into the engine gives 20% of it (5 points is the full amount)." },
   ],
   reactor: [{ key: 'powerOutput', label: 'Power output', hint: "The power this reactor makes. The ship's power = (Reactor attribute × 0.5 + 0.5) × the power output (several reactors add together). Other modules take power from it." }],
-  starchart: [{ key: 'chartMultiplier', label: 'Multiplier', decimal: true, defaultValue: 1, hint: "Multiplies the dice the star chart operator's vocation adds to the Aether Navigation roll (the dice above the base 3)." }],
+  navcomp: [{ key: 'navMultiplier', label: 'Multiplier', decimal: true, defaultValue: 1, hint: "Multiplies the dice the navcomp operator's vocation adds to the Hyperdrive NavComp roll (the dice above the base 3)." }],
   shield: [{ key: 'shieldAmount', label: 'Shield amount', hint: "The shield component. The ship's shields = Shield Systems × the shield amount (several generators add together)." }],
 };
 /** The reactor points a module takes for its full output (PLACEHOLDER defaults; editable on the module as "Max reactor points").
  * Points past this are overdrive. */
-export const MODULE_MAX_POINTS: Partial<Record<ModuleCategory, number>> = { engine: 5, shield: 7, weapon: 5, aetherdrive: 5, sensors: 5, comms: 5, copilot: 1 };
+export const MODULE_MAX_POINTS: Partial<Record<ModuleCategory, number>> = { engine: 5, shield: 7, weapon: 5, hyperdrive: 5, sensors: 5, comms: 5, copilot: 1 };
 export const MAX_POINTS_OPTION: ModuleOptionDef = {
   key: 'maxPoints', label: 'Max reactor points',
   hint: 'The points this module takes for full output. Points past it are overdrive: each extra point gives half the one before, and the overload chance rises 10% a point.',
@@ -175,14 +175,14 @@ export const MODULE_LINKS: Partial<Record<ModuleCategory, { stat: ShipAttrKey | 
   shield: { stat: 'shieldSystems', label: 'Shield Systems' },
   reactor: { stat: 'rctr', label: 'Reactor' },
   engine: { stat: 'prop', label: 'Propulsion' },
-  aetherdrive: { stat: 'prop', label: 'Propulsion' },
-  starchart: { stat: 'aetherNavigation', label: 'Aether Navigation' },
+  hyperdrive: { stat: 'prop', label: 'Propulsion' },
+  navcomp: { stat: 'hyperdriveNavComp', label: 'Hyperdrive NavComp' },
   targeting: { stat: 'targetingComputers', label: 'Targeting Computers' },
 };
 /** Which system's reactor points a module takes. Each system's limit (from its attribute and skill) is the TOTAL for all the modules of
  * that system together, not per module. Modules not listed here take no reactor points. */
 export type PowerSystem = 'weapons' | 'shields' | 'propulsion' | 'sensors' | 'comms' | 'copilot';
-export const RP_SYSTEM: Partial<Record<ModuleCategory, PowerSystem>> = { weapon: 'weapons', shield: 'shields', engine: 'propulsion', aetherdrive: 'propulsion', sensors: 'sensors', comms: 'comms', copilot: 'copilot' };
+export const RP_SYSTEM: Partial<Record<ModuleCategory, PowerSystem>> = { weapon: 'weapons', shield: 'shields', engine: 'propulsion', hyperdrive: 'propulsion', sensors: 'sensors', comms: 'comms', copilot: 'copilot' };
 /** A field the player makes up for a module (a label and a value), for anything the module does that has no setting of its own. */
 export interface ModuleCustomField { id: string; label: string; value: string }
 
@@ -203,7 +203,7 @@ export interface ShipModule {
   custom?: ModuleCustomField[];
   /** Reactor points put into this module this turn (see RP_SYSTEM). */
   rp?: number;
-  /** Star chart module only: the vocation of the operator that it multiplies (default Navigation). */
+  /** NavComp module only: the vocation of the operator that it multiplies (default Navcomp). */
   vocation?: string;
   /** The character who crews this module, and what they are called here (Gunner, Engineer...). */
   crew?: CrewRef;
@@ -218,7 +218,7 @@ export interface Ship {
   /** The row in the cloud, once the ship has been saved there. */
   cloudId?: string;
   name: string;
-  /** e.g. "Corvette", "Freighter", "Fighter". Chosen by hand for now (it will follow size and other things). */
+  /** e.g. "Corvette", "Light freighter", "Starfighter". Chosen by hand for now (it will follow size and other things). */
   shipClass: string;
   /** The ship size: sets the hull size multiplier (and, later, the available Modules). */
   size: ShipSizeKey;
@@ -268,7 +268,7 @@ export interface ShipMapPos {
   x: number; y: number;
   /** Degrees, 0 = up, clockwise. */
   facing: number;
-  /** This round: distance flown, degrees turned, and the Maneuvering successes that allow the turning. */
+  /** This round: distance flown, degrees turned, and the Sublight Maneuvering successes that allow the turning. */
   moved?: number; turned?: number; maneuver?: number;
   /** Where it was before its last move this round, so the GM can return it (cancel a move or an override). */
   prev?: { x: number; y: number; facing: number; moved?: number; turned?: number };

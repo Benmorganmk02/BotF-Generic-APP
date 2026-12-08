@@ -102,7 +102,7 @@ export function subscribeToCampaignShips(campaignId: string, onChange: () => voi
   return () => { supabase.removeChannel(channel); };
 }
 
-/** Ship combat messages between devices (nothing is saved): an attacker asks the target's side to roll Maneuvering, the
+/** Ship combat messages between devices (nothing is saved): an attacker asks the target's side to roll Sublight Maneuvering, the
  * target's side answers with its successes, and a hit tells everyone to look again. */
 export interface DefenseRequest { attackId: string; attackerShipId: string; attackerName: string; targetShipId: string; targetName: string; senderId: string }
 export interface DefenseAnswer { attackId: string; successes: number; by: string }

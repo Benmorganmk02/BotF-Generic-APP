@@ -6,7 +6,7 @@ import {
 import type { ModuleCategory, ModuleCustomField, ModuleEffect, ModuleSize, ShipModule } from '../../types/ship';
 import {
   genShipId, getShipSlots, getShipSlotsDetailed, slotUsedUnits, moduleUnits, canPlaceModule, autoSlotFor, getUnplacedModules, moduleSlotSizeForShip,
-  mergeSlots, canMergeSlots, describeModuleLink, getPowerGenerated, getReactorMultiplier, getStarChartBonus, getModuleOption, getModuleMaxPoints, getEngineOutput, getWeaponOutput, getManeuverDivisor, allowedModuleSizes, maxModuleSizeForShip, decreaseSlot, canDecreaseSlot, undoSlotOp, dropSlots, SHIP_BASE_SLOTS,
+  mergeSlots, canMergeSlots, describeModuleLink, getPowerGenerated, getReactorMultiplier, getNavcompBonus, getModuleOption, getModuleMaxPoints, getEngineOutput, getWeaponOutput, getManeuverDivisor, allowedModuleSizes, maxModuleSizeForShip, decreaseSlot, canDecreaseSlot, undoSlotOp, dropSlots, SHIP_BASE_SLOTS,
 } from '../../utils/shipData';
 import CrewPicker from './CrewPicker';
 import ModuleRp from './ModuleRp';
@@ -40,7 +40,7 @@ function ModuleSettings({ module: m, update }: { module: ShipModule; update: (pa
   const { ship } = useShip();
   const defs = [...(MODULE_OPTIONS[m.category] ?? []), ...(RP_SYSTEM[m.category] ? [MAX_POINTS_OPTION] : [])];
   const link = describeModuleLink(ship, m);
-  const nb = m.category === 'starchart' ? getStarChartBonus(ship) : null;
+  const nb = m.category === 'navcomp' ? getNavcompBonus(ship) : null;
   const custom = m.custom ?? [];
   const setField = (id: string, patch: Partial<ModuleCustomField>) => update({ custom: custom.map(f => (f.id === id ? { ...f, ...patch } : f)) });
   return (
@@ -58,10 +58,10 @@ function ModuleSettings({ module: m, update }: { module: ShipModule; update: (pa
       {m.category === 'reactor' && (
         <p className="text-[11px] text-muted-foreground">Makes {Math.round(Math.max(0, getModuleOption(m, 'powerOutput')) * getReactorMultiplier(ship))} power with this ship's Reactor attribute (all reactors together: {getPowerGenerated(ship)}).</p>
       )}
-      {m.category === 'starchart' && (
+      {m.category === 'navcomp' && (
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-medium text-foreground w-28 shrink-0">Operator vocation</span>
-          <Input value={m.vocation ?? ''} placeholder="Navigation" aria-label={`${m.name} operator vocation`} className="h-7 w-32 text-xs" onChange={e => update({ vocation: e.target.value })} />
+          <Input value={m.vocation ?? ''} placeholder="Navcomp" aria-label={`${m.name} operator vocation`} className="h-7 w-32 text-xs" onChange={e => update({ vocation: e.target.value })} />
           <span className="text-[11px] text-muted-foreground flex-1 min-w-[10rem]">
             {nb ? (nb.missing ? `${nb.who} (${nb.source}) has no "${nb.vocation}" vocation.` : `+${nb.bonus} dice from ${nb.who} (${nb.source})`) : "Operated by this module's crew, else the copilot, else the pilot."}
           </span>
@@ -76,9 +76,9 @@ function ModuleSettings({ module: m, update }: { module: ShipModule; update: (pa
         const o = getEngineOutput(ship);
         const d = getManeuverDivisor(ship);
         const f = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 1 });
-        return <p className="text-[11px] text-muted-foreground">All engines now give {f(o.acceleration)} of {f(o.maxAcceleration)} units/s acceleration and {f(o.speed)} of {f(o.maxSpeed)} units speed. Maneuvering rolls are divided by {f(d)}.</p>;
+        return <p className="text-[11px] text-muted-foreground">All engines now give {f(o.acceleration)} of {f(o.maxAcceleration)} units/s acceleration and {f(o.speed)} of {f(o.maxSpeed)} units speed. Sublight Maneuvering rolls are divided by {f(d)}.</p>;
       })()}
-      {m.category === 'copilot' && <p className="text-[11px] text-muted-foreground">Pick the copilot as this module's crew: a copilot is just a character sheet (high Intelligence, a Navigation vocation). It runs the Star chart when the Star chart module has no crew of its own.</p>}
+      {m.category === 'copilot' && <p className="text-[11px] text-muted-foreground">Pick the copilot as this module's crew: it is a copilot with its own character sheet (high Intelligence, a Navcomp vocation). It runs the NavComp when the NavComp module has no crew of its own.</p>}
       {custom.map(f => (
         <div key={f.id} className="flex items-center gap-2">
           <Input value={f.label} onChange={e => setField(f.id, { label: e.target.value })} aria-label="Field name" placeholder="Field name" className="h-7 w-32 text-xs" />
@@ -167,7 +167,7 @@ function ModuleCard({ module: m }: { module: ShipModule }) {
   );
 }
 
-/** The ship's modules: weapons, engines, reactors, the aether drive, star chart, copilot seat, shield generator, cloaking device and the
+/** The ship's modules: weapons, engines, reactors, the hyperdrive, navcomp, copilot seat, shield generator, cloaking device and the
  * rest. A ship has module slots (from its size and level); a slot takes modules of its own size or smaller. */
 export function ShipModulesTab() {
   const { ship, setShip } = useShip();
@@ -271,7 +271,7 @@ export function ShipModulesTab() {
       </div>
 
       {ship.modules.length === 0
-        ? <p className="text-sm text-muted-foreground italic text-center py-6">No modules yet. Add the ship's weapons, engines, reactor, aether drive and the rest above.</p>
+        ? <p className="text-sm text-muted-foreground italic text-center py-6">No modules yet. Add the ship's weapons, engines, reactor, hyperdrive and the rest above.</p>
         : <div className="space-y-3">{ship.modules.map(m => <ModuleCard key={m.id} module={m} />)}</div>}
     </div>
   );

@@ -20,7 +20,7 @@ function curvePath(from: { x: number; y: number }, to: { x: number; y: number },
 type Pt = { x: number; y: number };
 
 /** The campaign's 2D space map, without a grid to snap to: ships sit anywhere and point any way. Drag one of your ships to fly it;
- * each round it may fly as far as its engines' speed (1 map unit = 1 speed unit) and turn TURN_PER_SUCCESS° per Maneuvering
+ * each round it may fly as far as its engines' speed (1 map unit = 1 speed unit) and turn TURN_PER_SUCCESS° per Sublight Maneuvering
  * success. The GM is not held to those limits. Distance, firing arcs and ranges for attacks are read from here. */
 export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShipsApi; focusId?: string; targetId?: string }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -237,7 +237,7 @@ export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShip
       {sel?.ship.map && isShipDestroyed(sel.ship) && <p className="text-[11px] text-red-400">{sel.name} is destroyed (its Hull or Structural Integrity is at 0): it can't fly, fire or be targeted.{isGM ? ' To bring it back, raise its Hull and Structure above 0 on its Hull & Reactor tab.' : ''}</p>}
       {sel?.ship.map && sel.canEdit && mustFly(sel) >= 1 && getMoveAllowance(sel.ship) > 0 && <p className="text-[11px] text-amber-400">{sel.name} must fly its full {r0(getMoveAllowance(sel.ship))} units this round: {r0(mustFly(sel))} still to go. You can fly part of it now (to get in range for an attack) and the rest before the round ends.</p>}
       {sel?.ship.map && !isShipDestroyed(sel.ship) && getMoveAllowance(sel.ship) <= 0 && <p className="text-[11px] text-amber-400">{sel.name} has no engine speed: put reactor points into an engine with a Max speed (Hull &amp; Reactor tab).</p>}
-      {sel?.ship.map && !isShipDestroyed(sel.ship) && getTurnAllowance(sel.ship.map) <= 0 && <p className="text-[11px] text-muted-foreground">Roll {sel.name}'s Maneuvering on its Combat tab: each success lets it turn {TURN_PER_SUCCESS}° this round.</p>}
+      {sel?.ship.map && !isShipDestroyed(sel.ship) && getTurnAllowance(sel.ship.map) <= 0 && <p className="text-[11px] text-muted-foreground">Roll {sel.name}'s Sublight Maneuvering on its Combat tab: each success lets it turn {TURN_PER_SUCCESS}° this round.</p>}
       {dist !== null && target && fPos && tPos && (
         <p className="text-[11px] text-muted-foreground">To {target.name}: <span className="text-foreground font-semibold">{dist} units</span>; you are {ARC_LABELS[attackArc(fPos, tPos)]}.{maxRange !== null ? ` Your longest weapon reaches ${maxRange}.` : ''}</p>
       )}

@@ -70,7 +70,7 @@ export function ShipInfoTab() {
     <div className="p-4 space-y-4 max-w-3xl">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {field('Ship name', 'name', "The ship's name")}
-        {field('Class', 'shipClass', 'Corvette, freighter, fighter...')}
+        {field('Class', 'shipClass', 'Corvette, light freighter, starfighter...')}
         <div className="space-y-1">
           <Label>Size</Label>
           <Select value={ship.size} onValueChange={v => setShip(p => ({ ...p, size: v as ShipSizeKey }))}>
@@ -97,7 +97,7 @@ export function ShipInfoTab() {
         <div className="space-y-1">
           <Label>Pilot</Label>
           <CrewPicker value={ship.stations.pilot} onChange={c => setShip(p => ({ ...p, stations: { ...p.stations, pilot: c } }))} label="Pilot" noneLabel="Same as the captain" />
-          <p className="text-[11px] text-muted-foreground">Only needed when someone other than the captain flies: adds to Maneuvering and Aether Navigation.</p>
+          <p className="text-[11px] text-muted-foreground">Only needed when someone other than the captain flies: adds to Sublight Maneuvering and Hyperdrive NavComp.</p>
         </div>
         {field('Crew', 'crew', 'Crew and passengers')}
       </div>
@@ -255,7 +255,7 @@ export function ShipStatusTab() {
           </span>
           <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => { const r = endTurn(ship); setShip(r.ship); if (r.note) toast(r.note); }}><RotateCcw className="h-3.5 w-3.5" />New turn</Button>
         </div>
-        <p className="text-[11px] text-muted-foreground">Each system can take at most its own rating each turn, shared by all of its modules: Weapons and Shield Systems (3 + Reactor + skill), and Propulsion, Sensors and Comms (3 + their attribute), and 1 for each copilot seat. Put the points into the modules themselves. Points past a module's own max are overdrive: they do not count against the limit, but each gives half the one before and raises the overload chance. New turn starts with 1 point in each module, and you move them from there. Engines and the aether drive count as Propulsion. A first reading of the rules, to tune.</p>
+        <p className="text-[11px] text-muted-foreground">Each system can take at most its own rating each turn, shared by all of its modules: Weapons and Shield Systems (3 + Reactor + skill), and Propulsion, Sensors and Comms (3 + their attribute), and 1 for each copilot seat. Put the points into the modules themselves. Points past a module's own max are overdrive: they do not count against the limit, but each gives half the one before and raises the overload chance. New turn starts with 1 point in each module, and you move them from there. Engines and the hyperdrive count as Propulsion. A first reading of the rules, to tune.</p>
       </div>
     </div>
   );
