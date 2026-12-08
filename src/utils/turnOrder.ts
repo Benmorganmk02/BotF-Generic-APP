@@ -4,6 +4,7 @@
  *  2. Act: the HIGHEST initiative goes first and the lowest goes last.
  * Then a new round starts with Declare again. The GM runs it; it is saved in the battle state, so everyone sees it. */
 import type { BattleState, BattleToken } from './battle';
+import { isFollower, slotOf, squadOf, squadFront, standingMembers, shareSquadInitiative } from './squads';
 
 export type TurnPhase = 'declare' | 'act' | 'move';
 export interface Initiative { /** The initiative number (rolled successes, or typed in by the GM). */ v: number; /** Breaks a tie (higher goes first); random when rolled. */ tb: number }
@@ -37,10 +38,10 @@ export interface TurnState {
   decl?: Record<string, Declaration>;
 }
 
-/** Everyone in the order, highest initiative first (the Act order). */
+/** Everyone in the order, highest initiative first (the Act order). A squad has one place, held by its front member. */
 export function actOrder(b: BattleState): BattleToken[] {
   const init = b.turns?.init ?? {};
-  return b.tokens.filter(t => init[t.id] && !t.down).sort((a, c) => {
+  return b.tokens.filter(t => init[t.id] && !t.down && !isFollower(b, t.id)).sort((a, c) => {
     const x = init[a.id], y = init[c.id];
     return y.v - x.v || y.tb - x.tb || a.name.localeCompare(c.name);
   });
@@ -48,12 +49,22 @@ export function actOrder(b: BattleState): BattleToken[] {
 /** The order for a phase: Declare is the Act order backwards (lowest first). */
 export const phaseOrder = (b: BattleState, phase: TurnPhase): BattleToken[] => (phase === 'declare' ? [...actOrder(b)].reverse() : actOrder(b));
 /** Tokens on the map that have no initiative yet. */
-export const missingInitiative = (b: BattleState): BattleToken[] => b.tokens.filter(t => !t.down && !b.turns?.init[t.id]);
+export const missingInitiative = (b: BattleState): BattleToken[] => b.tokens.filter(t => !t.down && !b.turns?.init[t.id] && !isFollower(b, t.id));
 
 /** Sets initiative for some tokens (keeping the rest). Starts the order at round 1, Declare, if it was not running. */
 export function setInitiative(b: BattleState, values: Record<string, Initiative>): BattleState {
   const prev = b.turns;
-  const next: BattleState = { ...b, turns: { round: prev?.round ?? 1, phase: prev?.phase ?? 'declare', currentId: prev?.currentId, init: { ...(prev?.init ?? {}), ...values } } };
+  // a squad shares one initiative: a number given to one member goes to all of them
+  const spread: Record<string, Initiative> = { ...values };
+  for (const [id, v] of Object.entries(values)) {
+    const s = squadOf(b, id);
+    if (!s) continue;
+    // several members rolled at once (Reroll all): the squad's leader's roll counts
+    const slot = slotOf(b, id);
+    if (id !== slot && values[slot]) continue;
+    for (const m of s.members) spread[m] = v;
+  }
+  const next: BattleState = shareSquadInitiative({ ...b, turns: { round: prev?.round ?? 1, phase: prev?.phase ?? 'declare', currentId: prev?.currentId, init: { ...(prev?.init ?? {}), ...spread } } });
   if (!next.turns!.currentId || !next.tokens.some(t => t.id === next.turns!.currentId)) next.turns!.currentId = phaseOrder(next, next.turns!.phase)[0]?.id;
   return next;
 }
@@ -92,9 +103,19 @@ export function prevStep(b: BattleState): BattleState {
 export function setDown(b: BattleState, id: string, down: boolean): BattleState {
   const tok = b.tokens.find(t => t.id === id);
   if (!tok || !!tok.down === down) return b;
+  // a squad's front member going down hands the squad's place (and its declaration) to the next member standing
+  const squad = squadOf(b, id);
+  const oldFront = squad ? squadFront(b, squad)?.id : undefined;
+  const heir = down && squad && oldFront === id ? standingMembers(b, squad).find(t => t.id !== id) : undefined;
   // a character going down on its own step hands the step on first
-  const before = down && b.turns?.currentId === id ? nextStep(b) : b;
+  const before = down && b.turns?.currentId === id && !heir ? nextStep(b) : b;
   const next: BattleState = { ...before, tokens: before.tokens.map(t => (t.id === id ? { ...t, down: down || undefined, ...(down ? { shield: undefined } : {}) } : t)) };
+  const newFront = squad ? squadFront(next, squad)?.id : undefined;
+  if (next.turns && oldFront && newFront && oldFront !== newFront) {
+    const decl = { ...(next.turns.decl ?? {}) };
+    if (decl[oldFront]) { decl[newFront] = decl[oldFront]; delete decl[oldFront]; }
+    next.turns = { ...next.turns, decl, currentId: next.turns.currentId === oldFront ? newFront : next.turns.currentId };
+  }
   if (next.turns && next.turns.currentId === id && down) next.turns = { ...next.turns, currentId: phaseOrder(next, next.turns.phase)[0]?.id };
   if (next.turns && !down && next.turns.phase !== 'move' && !next.turns.currentId) next.turns = { ...next.turns, currentId: phaseOrder(next, next.turns.phase)[0]?.id };
   return next;
@@ -104,12 +125,14 @@ export function setDown(b: BattleState, id: string, down: boolean): BattleState 
 export function dropFromOrder(b: BattleState, id: string): BattleState {
   const t = b.turns;
   if (!t?.init[id]) return b;
+  // a squad leaves the order all together
+  const ids = squadOf(b, id)?.members ?? [id];
   let next = b;
-  if (t.currentId === id) next = nextStep(b);
+  if (t.currentId && ids.includes(t.currentId)) next = nextStep(b);
   const init = { ...(next.turns?.init ?? {}) };
-  delete init[id];
+  for (const k of ids) delete init[k];
   const after: BattleState = { ...next, turns: { ...next.turns!, init } };
-  if (after.turns!.currentId === id) after.turns!.currentId = phaseOrder(after, after.turns!.phase)[0]?.id;
+  if (after.turns!.currentId && ids.includes(after.turns!.currentId)) after.turns!.currentId = phaseOrder(after, after.turns!.phase)[0]?.id;
   return after;
 }
 
@@ -132,7 +155,7 @@ export function newRound(b: BattleState): BattleState {
 
 /** A key that changes each time a character's Act step begins (used to start that character's turn on its card). */
 export const actSignal = (b: BattleState | null, id: string): string | undefined =>
-  b?.turns && b.turns.phase === 'act' && b.turns.currentId === id ? `${b.startedAt ?? ''}:${b.turns.round}` : undefined;
+  b?.turns && b.turns.phase === 'act' && b.turns.currentId === slotOf(b, id) ? `${b.startedAt ?? ''}:${b.turns.round}` : undefined;
 
 /** Who declared a melee attack on this character this round. Being attacked in melee by several opponents makes a
  * character count all of them as targets (the multi-target rule and its effects), even though its own attack only
@@ -140,16 +163,20 @@ export const actSignal = (b: BattleState | null, id: string): string | undefined
 export function meleeAttackersOf(b: BattleState | null, id: string): string[] {
   const decl = b?.combat !== false ? b?.turns?.decl : undefined;
   if (!decl) return [];
-  return Object.entries(decl).filter(([who, d]) => who !== id && d.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(id)
+  const out = Object.entries(decl).filter(([who, d]) => who !== id && d.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(id)
     && b!.tokens.some(t => t.id === who && !t.down)).map(([who]) => who);
+  // a squad's declaration is every standing member's: all of them count as coming at this character (first guess)
+  return [...new Set(out.flatMap(who => { const s = squadOf(b, who); return s ? standingMembers(b, s).map(t => t.id) : [who]; }))].filter(k => k !== id);
 }
 /** Everyone a character counts as fighting: who it targets, plus everyone attacking it in melee. */
 export const engagedWith = (b: BattleState | null, id: string, targets: string[]): string[] => [...new Set([...targets, ...meleeAttackersOf(b, id)])];
 
 /** Records a character's declaration. If it was that character's step to declare, the order moves on to the next one. */
-export function declare(b: BattleState, id: string, d: Declaration): BattleState {
+export function declare(b: BattleState, charId: string, d: Declaration): BattleState {
   const t = b.turns;
   if (!t) return b;
+  // a squad member declares for the whole squad (its place in the order)
+  const id = slotOf(b, charId);
   const next: BattleState = { ...b, turns: { ...t, decl: { ...(t.decl ?? {}), [id]: d } } };
   return t.phase === 'declare' && t.currentId === id ? nextStep(next) : next;
 }

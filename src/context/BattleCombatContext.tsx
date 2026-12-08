@@ -1,8 +1,21 @@
 import { createContext, useContext } from 'react';
 import type { BattleState } from '../utils/battle';
 import type { Character } from '../types/character';
-import type { CombatExchange, RollRecord } from '../utils/combat';
+import type { AttackKind, CombatExchange, RollRecord } from '../utils/combat';
 import type { Declaration } from '../utils/turnOrder';
+import type { Advantage } from './DiceRollContext';
+import type { InjuryLocation } from '../types/character';
+
+/** A squad attack: the leader (the member shown on the GM's screen) made it; every member listed makes the same attack
+ * with its own sheet (the weapon with the same key, else the same name, else its first of the same kind). */
+export interface SquadOrder {
+  id: string;
+  leaderId: string;
+  members: string[];
+  key: string; name: string; kind: AttackKind;
+  adv: Advantage; targeted: boolean; loc: InjuryLocation; typedDiff: string;
+  targetIds: string[]; pulls: Record<string, number>; faWant: number; faSecond: number; noPenalty: boolean;
+}
 
 /** A character card that is open on this screen: the campaign page reads its live sheet (for a defense roll) and hands
  * it a finished attack to take. */
@@ -48,6 +61,12 @@ export interface BattleCombatLink {
   threatsTo: (charId: string) => string[];
   /** Attacks on this character waiting for a defense roll from this screen. */
   pendingDefenses: (charId: string) => number;
+  /** The latest squad attack on this screen (its members make it as they see it, once each). */
+  squadOrder?: SquadOrder | null;
+  /** The leader made its attack: the rest of the squad follows. */
+  squadAttack?: (o: Omit<SquadOrder, 'id'>) => void;
+  /** A member made the squad attack (null), or could not (the reason). */
+  squadDone?: (orderId: string, memberId: string, skipped: string | null) => void;
   /** A card registers its sheet while it is open; returns the call that unregisters it. */
   register: (charId: string, sheet: CombatSheet) => () => void;
 }
