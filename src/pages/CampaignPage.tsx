@@ -24,7 +24,7 @@ import TurnOrder, { TurnPanel, turnStepOf } from '../components/campaign/TurnOrd
 import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep, setDown } from '../utils/turnOrder';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
-import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED, movementLeft, setShield, addShield, clearShields } from '../utils/battle';
+import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED, movementLeft, setShield, addShield, clearShields, TOKEN_SIZE } from '../utils/battle';
 import type { Drawing, MapEffect } from '../utils/battle';
 import type { BattleState } from '../utils/battle';
 import { usePersistedState } from '../utils/usePersistedState';
@@ -39,7 +39,9 @@ import type { SpellDraw } from '../components/campaign/SpellOverlay';
 import CombatLog from '../components/campaign/CombatLog';
 import type { AttackLine } from '../components/campaign/BattleMap';
 import { BattleCombatProvider } from '../context/BattleCombatContext';
-import type { BattleCombatLink, CombatSheet, CombatTargeting } from '../context/BattleCombatContext';
+import type { BattleCombatLink, CombatSheet, CombatTargeting, SquadOrder } from '../context/BattleCombatContext';
+import { slotOf, squadOf, planForSlot, moveGroup, standingMembers, squadFront, movesWith } from '../utils/squads';
+import SquadBar from '../components/campaign/SquadBar';
 import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, parseExchange, resolveDefense, rollExchangeDamage, rollPool, spellPoints, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption, RollRecord } from '../utils/combat';
 import type { Advantage } from '../context/DiceRollContext';
@@ -600,6 +602,11 @@ export default function CampaignPage() {
   const sheets = useRef<Map<string, CombatSheet>>(new Map());
   const actionUsed = useRef<Set<string>>(new Set());
   const [targeting, setTargeting] = useState<CombatTargeting | null>(null);
+  // a squad attack: the leader made it, the other members make it with their own sheets (each reports back once)
+  const [squadOrder, setSquadOrder] = useState<SquadOrder | null>(null);
+  const squadResults = useRef<{ id: string; wanted: number; made: string[]; skipped: string[] } | null>(null);
+  // a card's health changed: the squad bar (which reads the cards) draws again
+  const [, setHpTick] = useState(0);
   const registerSheet = useCallback((charId: string, sheet: CombatSheet) => {
     sheets.current.set(charId, sheet);
     return () => { if (sheets.current.get(charId) === sheet) sheets.current.delete(charId); };
@@ -967,6 +974,7 @@ export default function CampaignPage() {
     const key = `${from}:${id}`;
     const prev = lastHp.current.get(key);
     lastHp.current.set(key, hp);
+    if (prev !== hp) setHpTick(n => n + 1);
     if (prev === undefined) { if (hp <= 0) markDown(id, true); return; }
     if (prev !== hp && (prev > 0) !== (hp > 0)) markDown(id, hp <= 0);
   };
@@ -1083,7 +1091,8 @@ export default function CampaignPage() {
   const settleDefense = (ex: CombatExchange, defense: NonNullable<CombatExchange['defense']>, melee: boolean) => {
     const shieldBefore = shieldOf(ex.targetId);
     let done = resolveDefense(ex, defense, armorAt(sheetOf(ex.targetId), ex.location), shieldBefore);
-    const d = battleRef.current?.turns?.decl?.[ex.targetId];
+    // a squad member's declaration is its squad's
+    const d = battleRef.current?.turns?.decl?.[slotOf(battleRef.current, ex.targetId)];
     const key = roundKey();
     // a defender that already made its melee attack on this attacker this round has used its roll: it just defends
     const alreadyAttacked = exRef.current.some(e => e.rk === key && e.kind === 'melee' && !e.counter && e.attackerId === ex.targetId && e.targetId === ex.attackerId);
@@ -1147,7 +1156,7 @@ export default function CampaignPage() {
   // reactions and walking come back). A player's end of turn goes to the GM's screen, which saves it.
   const endTurn = (charId: string) => {
     const cur = battleRef.current;
-    if (!cur?.turns || cur.turns.phase !== 'act' || cur.turns.currentId !== charId) return;
+    if (!cur?.turns || cur.turns.phase !== 'act' || cur.turns.currentId !== slotOf(cur, charId)) return;
     if (amGM()) { updateBattle(nextStep(cur)); return; }
     pingChannel.current?.sendEndTurn({ charId, senderId: meId });
   };
@@ -1157,6 +1166,22 @@ export default function CampaignPage() {
     const row = dataRef.current?.characters.find(c => c.id === m.charId);
     if (!row || row.playerId !== m.senderId) return;
     updateBattle(nextStep(cur));
+  };
+  // Squads: the leader's attack goes to the other members; once they have all answered, one note says how it went
+  const squadAttack = (o: Omit<SquadOrder, 'id'>) => {
+    const id = newExchangeId();
+    squadResults.current = { id, wanted: o.members.length, made: [], skipped: [] };
+    setSquadOrder({ ...o, id });
+  };
+  const squadDone = (orderId: string, memberId: string, skipped: string | null) => {
+    const r = squadResults.current;
+    if (!r || r.id !== orderId) return;
+    if (skipped) r.skipped.push(`${charName(memberId)}: ${skipped}`); else r.made.push(charName(memberId));
+    if (r.made.length + r.skipped.length < r.wanted) return;
+    squadResults.current = null;
+    const msg = `${r.made.length + 1} of ${r.wanted + 1} squad members attacked`;
+    if (r.skipped.length) toast.warning(msg, { description: `Could not: ${r.skipped.join('; ')}.`, duration: 10000 });
+    else toast.success(msg, { description: 'Each rolled with its own sheet. The rolls are under the map.' });
   };
   const attacksFor = (id: string) => { const c = sheetOf(id); return c ? attackOptions(c).map(o => ({ key: o.key, name: o.name, freeTargets: o.freeTargets ?? 0, kind: o.kind, automatic: o.automatic, burst: o.burst, volley: o.volley, fullAuto: o.fullAuto })) : []; };
   const clearExchanges = () => { for (const e of exRef.current) hiddenEx.current.add(e.id); setExchanges(l => [...l]); saveLog(); };
@@ -1196,9 +1221,11 @@ export default function CampaignPage() {
     const cur = battleRef.current;
     const t = cur?.turns;
     if (cur && cur.combat !== false && t?.phase === 'declare' && t.init[id] && !override) {
-      setPlanned(m => ({ ...m, [id]: { x, y } }));
-      const d = t.decl?.[id];
-      if (d) sendDeclaration(id, { ...d, move: { x, y }, at: Date.now() });
+      // a squad member's planned move is its squad's: kept on the squad's place (its front member)
+      const p = movesWith(cur, id).length > 1 ? planForSlot(cur, id, x, y) : { id, x, y };
+      setPlanned(m => ({ ...m, [p.id]: { x: p.x, y: p.y } }));
+      const d = t.decl?.[p.id];
+      if (d) sendDeclaration(p.id, { ...d, move: { x: p.x, y: p.y }, at: Date.now() });
       return;
     }
     moveToken_(id, x, y);
@@ -1209,7 +1236,8 @@ export default function CampaignPage() {
     // the GM is never held to the walking speed (it is only counted), so a push or a dash is the GM's call
     const cur = battleRef.current;
     if (!cur) return undefined;
-    const next = moveToken(cur, id, x, y);
+    // a squad that moves together: every standing member moves the same way
+    const next = moveGroup(cur, id, x, y);
     updateBattle(next);
     const t = next.tokens.find(k => k.id === id);
     return t ? { x: t.x, y: t.y } : undefined;
@@ -1333,6 +1361,16 @@ export default function CampaignPage() {
     return out;
   };
   const mineIds = new Set(controllable.map(c => c.id));
+  // the GM's control buttons: a squad is one button (its front member, named after the squad); its members are picked
+  // in the squad bar above the card
+  const controlChips = controllable.flatMap(c => {
+    const sq = squadOf(battle, c.id);
+    const front = sq ? squadFront(battle, sq) : undefined;
+    if (!sq || !front || !mineIds.has(front.id)) return [{ id: c.id, name: c.name }];
+    return c.id === front.id ? [{ id: c.id, name: `${sq.name} (${standingMembers(battle, sq).length})` }] : [];
+  });
+  const shownChip = activeChar ? slotOf(battle, activeChar.id) : undefined;
+  const squadBar = isGM ? <SquadBar battle={battle} shownId={activeChar?.id} onShow={id => selectActive(id)} sheetOf={sheetOf} onChange={updateBattle} /> : null;
   // a running turn order holds the controls; without one, the panel under it does
   // (from the start of combat, before initiative is rolled, so turn order and controls are one section)
   const turnsRun = !!(battle?.active && battle.combat !== false && controllable.length > 0);
@@ -1362,7 +1400,12 @@ export default function CampaignPage() {
   // planned moves on the map: this screen's own plans, and every declared move this round
   const mapPlans = battle?.turns && battle.combat !== false ? battle.tokens.flatMap(t => {
     const p = planned[t.id] ?? battle.turns!.decl?.[t.id]?.move;
-    return p ? [{ id: t.id, ...p }] : [];
+    if (p) return [{ id: t.id, ...p }];
+    // a squad member that moves with its squad follows the squad's plan, in formation
+    const slot = slotOf(battle, t.id);
+    const front = slot !== t.id && !t.down && movesWith(battle, t.id).length > 1 ? battle.tokens.find(k => k.id === slot) : undefined;
+    const fp = front ? planned[front.id] ?? battle.turns!.decl?.[front.id]?.move : undefined;
+    return front && fp ? [{ id: t.id, x: Math.max(0, Math.min(battle.cols - TOKEN_SIZE, t.x + fp.x - front.x)), y: Math.max(0, Math.min(battle.rows - TOKEN_SIZE, t.y + fp.y - front.y)) }] : [];
   }) : [];
 
   // Magic on the map: what the aimed spell covers and hits, and the spells just cast
@@ -1420,8 +1463,10 @@ export default function CampaignPage() {
     reportHp,
     foughtThisRound: foughtWith,
     meleeRoll: meleeRollOf,
-    declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[id] : undefined),
-    actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === id),
+    // a squad member declares and acts on its squad's place
+    declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[slotOf(battle, id)] : undefined),
+    actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === slotOf(battle, id)),
+    squadOrder, squadAttack, squadDone,
   };
   // a tap on a token adds it to the attack's targets, or takes it off again
   const pickTarget = (id: string) => battle?.tokens.find(k => k.id === id)?.down ? undefined : setTargeting(t => (t && t.attackerId !== id ? { ...t, targetIds: t.targetIds.includes(id) ? t.targetIds.filter(k => k !== id) : [...t.targetIds, id] } : t));
@@ -1524,8 +1569,8 @@ export default function CampaignPage() {
         {battle?.active && battle.combat !== false && (
           <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
             planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn}
-            controls={turnsRun ? controllable.map(c => ({ id: c.id, name: c.name })) : undefined} shownId={activeChar?.id} onShow={id => selectActive(id)}
-            card={turnsRun ? <CardSlot host={cardHost} /> : undefined} threats={threatened.map(c => ({ id: c.id, name: c.name, by: threatsTo(c.id) }))} />
+            controls={turnsRun ? controlChips : undefined} shownId={shownChip} onShow={id => selectActive(id)}
+            card={turnsRun ? <>{squadBar}<CardSlot host={cardHost} /></> : undefined} threats={threatened.map(c => ({ id: c.id, name: c.name, by: threatsTo(c.id) }))} />
         )}
 
         {/* Without a turn order: one set of controls (health, stamina, mana, turns, attacks) for the character picked
@@ -1539,16 +1584,17 @@ export default function CampaignPage() {
               <div className="flex-1 h-px bg-border" />
             </div>
             <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
-            {controllable.length > 1 && (
+            {controlChips.length > 1 && (
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={isGM ? 'Choose the NPC to control' : 'Choose your character'}>
-                {controllable.map(c => (
-                  <Button key={c.id} size="sm" variant={c.id === activeChar?.id ? 'default' : 'outline'} aria-pressed={c.id === activeChar?.id}
-                    className={`h-7 text-xs max-w-[12rem] ${isGM && c.id === activeChar?.id ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => selectActive(c.id)}>
+                {controlChips.map(c => (
+                  <Button key={c.id} size="sm" variant={c.id === shownChip ? 'default' : 'outline'} aria-pressed={c.id === shownChip}
+                    className={`h-7 text-xs max-w-[12rem] ${isGM && c.id === shownChip ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => selectActive(c.id)}>
                     <span className="truncate">{c.name}</span>
                   </Button>
                 ))}
               </div>
             )}
+            {squadBar}
             <CardSlot host={cardHost} />
           </div>
         )}

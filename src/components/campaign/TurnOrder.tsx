@@ -5,6 +5,7 @@ import { phaseOrder, missingInitiative, setInitiative, nextStep, prevStep, dropF
 import { targetsNote, rollsPerTarget } from '../../utils/combat';
 import type { FamiliarityKind } from '../../utils/gunData';
 import { stepCost, movementLeft, WALK_SPEED } from '../../utils/battle';
+import { slotOf, squadLabel } from '../../utils/squads';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'lucide-react';
@@ -58,6 +59,8 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   // a character whose controls show in this section declares and acts from its own card; anyone else (the GM running
   // a player's character for them) does it here
   const inCard = (id?: string) => !!(card && id && controls?.some(c => c.id === id));
+  // a squad's place shows the squad (the GM sees its name, a player its front member and how many)
+  const rowName = (id: string) => squadLabel(battle, id, nameOf, isGM) ?? nameOf(id);
   const nextLabel = !t || !order.length ? 'Next' : t.phase === 'move' ? 'Start the next round' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Last moves';
 
   return (
@@ -107,7 +110,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                 aria-current={cur ? 'step' : undefined}>
                 <span className="w-4 text-right text-muted-foreground tabular-nums shrink-0">{i + 1}</span>
                 <span className={`flex-1 min-w-0 truncate ${cur ? 'font-semibold text-foreground' : 'text-foreground'}`}>
-                  {you && onShow ? <button className={`underline-offset-2 hover:underline ${shownId === k.id ? 'text-primary' : ''}`} onClick={() => onShow(k.id)} title="Show its controls below">{nameOf(k.id)}</button> : nameOf(k.id)}{you && <span className="text-primary font-normal"> (you)</span>}
+                  {you && onShow ? <button className={`underline-offset-2 hover:underline ${shownId === k.id ? 'text-primary' : ''}`} onClick={() => onShow(k.id)} title="Show its controls below">{rowName(k.id)}</button> : rowName(k.id)}{you && <span className="text-primary font-normal"> (you)</span>}
                   {cur && <span className="text-muted-foreground font-normal"> · {t.phase === 'declare' ? 'declaring' : 'acting'}</span>}
                   {t.phase === 'move' && <span className={`font-normal ${movementLeft(k) ? 'text-sky-400' : 'text-muted-foreground'}`}> · {movementLeft(k)} / {WALK_SPEED} m left</span>}
                 </span>
@@ -120,7 +123,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                 )}
                 {isGM && (
                   <button className="text-muted-foreground hover:text-destructive shrink-0 p-0.5" onClick={() => onChange(dropFromOrder(battle, k.id))}
-                    aria-label={`Take ${nameOf(k.id)} out of the turn order`} title="Take out of the turn order (stays on the map)"><X className="h-3.5 w-3.5" /></button>
+                    aria-label={`Take ${rowName(k.id)} out of the turn order`} title="Take out of the turn order (stays on the map)"><X className="h-3.5 w-3.5" /></button>
                 )}
                 {decl[k.id] && <span className="basis-full pl-6 text-[11px] text-muted-foreground break-words">{describe(decl[k.id])}</span>}
               </li>
@@ -280,8 +283,10 @@ export type TurnStepOf = 'declare' | 'act' | 'wait' | undefined;
 export function turnStepOf(battle: BattleState | null | undefined, id: string): TurnStepOf {
   const t = battle?.active && battle.combat !== false ? battle.turns : undefined;
   if (!t) return undefined;
-  if (t.currentId === id && t.phase === 'declare') return 'declare';
-  if (t.currentId === id && t.phase === 'act') return 'act';
+  // a squad member is on its squad's step
+  const slot = slotOf(battle, id);
+  if (t.currentId === slot && t.phase === 'declare') return 'declare';
+  if (t.currentId === slot && t.phase === 'act') return 'act';
   return 'wait';
 }
 
@@ -298,7 +303,9 @@ export function TurnPanel({ battle, charId, isGM, mine, nameOf, attacksFor, plan
   const me = battle.tokens.find(k => k.id === charId);
   const step = turnStepOf(battle, charId);
   if (!t || !me || !step || step === 'wait') return null;
-  const d = t.decl?.[charId];
+  // a squad member declares and acts for its squad (the declaration is kept on the squad's place)
+  const slot = slotOf(battle, charId);
+  const d = t.decl?.[slot];
   if (step === 'declare') {
     return (
       <DeclareForm key={`${t.round}:${charId}`} name={nameOf(charId)} selfId={charId} tokens={battle.tokens.filter(k => k.id !== charId && !k.down)}
@@ -308,13 +315,13 @@ export function TurnPanel({ battle, charId, isGM, mine, nameOf, attacksFor, plan
     );
   }
   const order = phaseOrder(battle, 'act');
-  const last = order.length > 0 && order[order.length - 1].id === charId;
+  const last = order.length > 0 && order[order.length - 1].id === slot;
   const moveLeft = d?.move && (d.move.x !== me.x || d.move.y !== me.y) ? d.move : undefined;
   return (
     <div className="rounded-md border border-emerald-500/60 bg-emerald-500/5 p-2 space-y-1.5 text-xs">
-      <p className="font-semibold text-foreground">{nameOf(charId)}'s turn to act</p>
+      <p className="font-semibold text-foreground">{squadLabel(battle, charId, nameOf, isGM) ?? nameOf(charId)}'s turn to act</p>
       <p className="text-[11px] text-muted-foreground break-words">
-        {d ? <>Declared: <span className="text-foreground">{describeDecl(battle, nameOf, charId, d)}</span>. Follow it through below (the declared attack is picked for you), or change it: use any tab.</>
+        {d ? <>Declared: <span className="text-foreground">{describeDecl(battle, nameOf, slot, d)}</span>. Follow it through below (the declared attack is picked for you), or change it: use any tab.</>
           : 'Nothing was declared: do what you like below.'}
       </p>
       <div className="flex items-center gap-2 flex-wrap">
@@ -323,7 +330,7 @@ export function TurnPanel({ battle, charId, isGM, mine, nameOf, attacksFor, plan
             Make the declared move ({stepCost(me, moveLeft)} m)
           </Button>
         )}
-        <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-600/90 text-white" onClick={() => onEndTurn(charId)}>End {nameOf(charId)}'s turn</Button>
+        <Button size="sm" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-600/90 text-white" onClick={() => onEndTurn(charId)}>End {squadLabel(battle, charId, nameOf, isGM) ?? nameOf(charId)}'s turn</Button>
       </div>
       {last && <p className="text-[11px] text-muted-foreground">Last to act: then anyone with walking left can still move, and the next round starts.</p>}
     </div>

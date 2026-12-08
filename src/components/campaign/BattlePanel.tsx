@@ -4,6 +4,7 @@ import type { BattleState, BattleToken, Drawing, EffectKind, MapEffect } from '.
 import { setDown } from '../../utils/turnOrder';
 import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsertEffect, removeEffect, clearEffects, addToken, removeToken, setHostile, setLabel, setShield, undoStroke, clearDrawings, defaultNpcBase, resizeBattle, resetMovement, stepMapSize, WALK_SPEED, GM_COLORS, PLAYER_COLORS } from '../../utils/battle';
 import BattleMap from './BattleMap';
+import SquadManager from './SquadManager';
 import { newRound } from '../../utils/turnOrder';
 import type { MapTool, MapTargeting, AttackLine, MapPlan } from './BattleMap';
 import { EFFECT_STYLES } from './EffectView';
@@ -199,6 +200,7 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
             </div>
           )}
           <p className="text-[11px] text-muted-foreground">Players see each NPC as a name plus its number (Enemy 1, Ally 2). Type a name in the box to show it instead of Enemy or Ally; the real name stays with you.</p>
+          <SquadManager battle={battle} onChange={onChange} />
           {off.length > 0 && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] text-muted-foreground">Add to the map:</span>

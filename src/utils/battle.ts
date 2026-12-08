@@ -1,5 +1,7 @@
 import type { TurnState } from './turnOrder';
 import { parseTurns } from './turnOrder';
+import type { Squad } from './squads';
+import { parseSquads } from './squads';
 
 /** The campaign's battle map: one shared state, written by the GM and read by everyone in the campaign. The grid
  * matches the spell map: 1 metre squares, and a medium character takes up 2x2 squares. */
@@ -72,6 +74,8 @@ export interface BattleState {
   turns?: TurnState;
   /** Rounds started with New round while no turn order is running (refills everyone's actions, reactions, walking). */
   round?: number;
+  /** NPC squads: groups of NPC tokens the GM runs together (one place in the turn order, move and attack together). */
+  squads?: Squad[];
 }
 
 export const newBattle = (combat = true): BattleState => ({ active: true, combat, cols: BATTLE_COLS, rows: BATTLE_ROWS, tokens: [], startedAt: new Date().toISOString() });
@@ -107,7 +111,7 @@ export function parseBattle(raw: unknown): BattleState | null {
     !!t && typeof t.id === 'string' && typeof t.name === 'string' && (t.kind === 'pc' || t.kind === 'npc') && typeof t.x === 'number' && typeof t.y === 'number');
   let top = Math.max(0, ...tokens.filter(t => t.kind === 'npc').map(t => t.num ?? 0));
   const numbered = tokens.map(t => (t.kind === 'npc' && !t.num ? { ...t, num: ++top } : t));
-  return { active: b.active, combat: typeof b.combat === 'boolean' ? b.combat : b.active, cols: typeof b.cols === 'number' ? b.cols : BATTLE_COLS, rows: typeof b.rows === 'number' ? b.rows : BATTLE_ROWS, tokens: numbered, startedAt: b.startedAt, drawings: parseDrawings((b as { drawings?: unknown }).drawings), effects: parseEffects((b as { effects?: unknown }).effects), turns: parseTurns((b as { turns?: unknown }).turns), round: typeof (b as { round?: unknown }).round === 'number' ? (b as { round: number }).round : undefined };
+  return { active: b.active, combat: typeof b.combat === 'boolean' ? b.combat : b.active, cols: typeof b.cols === 'number' ? b.cols : BATTLE_COLS, rows: typeof b.rows === 'number' ? b.rows : BATTLE_ROWS, tokens: numbered, startedAt: b.startedAt, drawings: parseDrawings((b as { drawings?: unknown }).drawings), effects: parseEffects((b as { effects?: unknown }).effects), turns: parseTurns((b as { turns?: unknown }).turns), round: typeof (b as { round?: unknown }).round === 'number' ? (b as { round: number }).round : undefined, squads: parseSquads((b as { squads?: unknown }).squads, numbered) };
 }
 
 /** How a player sees a token: their own character, an ally (other players and friendly NPCs) or an enemy. */
@@ -234,7 +238,11 @@ export const addShield = (b: BattleState, ids: Iterable<string>, n: number): Bat
 };
 /** Every shield on the map goes away (combat ended). */
 export const clearShields = (b: BattleState): BattleState => ({ ...b, tokens: b.tokens.map(t => (t.shield ? { ...t, shield: undefined } : t)) });
-export const removeToken = (b: BattleState, id: string): BattleState => ({ ...b, tokens: b.tokens.filter(t => t.id !== id) });
+export const removeToken = (b: BattleState, id: string): BattleState => ({
+  ...b, tokens: b.tokens.filter(t => t.id !== id),
+  // a squad left with one member ends
+  ...(b.squads ? { squads: b.squads.map(s => ({ ...s, members: s.members.filter(k => k !== id) })).filter(s => s.members.length > 1) } : {}),
+});
 /** GM: the name players see on an NPC's token, in front of its number ('' goes back to Enemy / Ally). */
 export const setLabel = (b: BattleState, id: string, label: string): BattleState => ({
   ...b, tokens: b.tokens.map(t => (t.id === id ? { ...t, label: label.trim().slice(0, 30) || undefined } : t)),

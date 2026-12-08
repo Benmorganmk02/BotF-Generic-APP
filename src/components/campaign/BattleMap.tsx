@@ -3,6 +3,7 @@ import type { BattleState, BattleToken, Drawing, EffectKind, MapEffect } from '.
 import EffectView from './EffectView';
 import MapMenu from './MapMenu';
 import type { MapMenuTarget } from './MapMenu';
+import { squadOf, squadDestinations } from '../../utils/squads';
 import { TOKEN_SIZE, WALK_SPEED, OVERRIDE_RESISTANCE, stepCost, stopAlong, MAX_POINTS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, movementLeft, playerRole, tokenColor, tokenName, strokeNear, effectAt, removeStroke } from '../../utils/battle';
 import type { MapPing } from '../../lib/api/social';
 import { SpellUnder, SpellOver, SPELL_KEYFRAMES } from './SpellOverlay';
@@ -314,6 +315,10 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, pla
               fill="none" stroke="#f97316" strokeOpacity={0.25 + 0.6 * Math.min(1, drag.strain)} strokeWidth={0.08} strokeDasharray="0.2 0.3" />}
             <line x1={t.x + h} y1={t.y + h} x2={drag.x + h} y2={drag.y + h} stroke={c} strokeWidth={0.12} strokeOpacity={0.9} strokeDasharray="0.35 0.2" strokeLinecap="round" />
             <rect x={drag.x} y={drag.y} width={TOKEN_SIZE} height={TOKEN_SIZE} rx={0.35} fill={c} fillOpacity={0.25} stroke={c} strokeWidth={0.1} strokeDasharray="0.3 0.18" />
+            {/* a squad that moves together: where each other member lands, in formation */}
+            {isGM && squadDestinations(battle, t.id, drag.x, drag.y).filter(d => d.id !== t.id).map(d => (
+              <rect key={d.id} data-squad-ghost={d.id} x={d.x} y={d.y} width={TOKEN_SIZE} height={TOKEN_SIZE} rx={0.35} fill={c} fillOpacity={0.12} stroke={c} strokeWidth={0.07} strokeDasharray="0.2 0.18" />
+            ))}
             <text x={drag.x + h} y={below ? drag.y + TOKEN_SIZE + 0.7 : drag.y - 0.3} textAnchor="middle" fontSize={0.55} fontWeight={700} fill="#ffffff" stroke="#000000" strokeWidth={0.14} paintOrder="stroke">{label}</text>
             {drag.strain > 0 && <text x={drag.x + h} y={below ? drag.y + TOKEN_SIZE + 1.3 : drag.y - 0.9} textAnchor="middle" fontSize={0.42} fill="#fdba74" stroke="#000000" strokeWidth={0.12} paintOrder="stroke">keep dragging to override</text>}
           </g>
@@ -340,6 +345,14 @@ export default function BattleMap({ battle, isGM, viewerId, canMove, onMove, pla
                 {t.kind === 'npc' && t.num ? t.num : shown.charAt(0).toUpperCase()}
               </text>
             </g>
+            {/* GM: a squad member carries its squad's number in the corner */}
+            {isGM && squadOf(battle, t.id) && (() => {
+              const n = (battle.squads ?? []).findIndex(sq => sq.members.includes(t.id)) + 1;
+              return <g data-squad-mark={n} style={{ pointerEvents: 'none' }}>
+                <rect x={-0.25} y={-0.25} width={0.95} height={0.7} rx={0.2} fill="#f59e0b" stroke="#000000" strokeWidth={0.05} />
+                <text x={0.22} y={0.28} textAnchor="middle" fontSize={0.45} fontWeight={700} fill="#000000">S{n}</text>
+              </g>;
+            })()}
             {/* down at 0 health: greyed out and crossed through, out of active play */}
             {t.down && <g style={{ pointerEvents: 'none' }} stroke="#ef4444" strokeWidth={0.14} strokeLinecap="round" opacity={0.85}>
               <line x1={0.3} y1={0.3} x2={TOKEN_SIZE - 0.3} y2={TOKEN_SIZE - 0.3} /><line x1={TOKEN_SIZE - 0.3} y1={0.3} x2={0.3} y2={TOKEN_SIZE - 0.3} />

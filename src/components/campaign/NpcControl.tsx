@@ -10,6 +10,7 @@ import { changeSig } from '../../utils/charSig';
 import type { Character } from '../../types/character';
 import NpcAttacks from './NpcAttacks';
 import NpcAttack from './NpcAttack';
+import SquadFollower from './SquadFollower';
 import { useBattleCombat } from '../../context/BattleCombatContext';
 import { applyHit } from '../../utils/combat';
 import OpponentCounter from '../sheet/OpponentCounter';
@@ -242,6 +243,8 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
       const d = combat?.declared(npc.id);
       if (d?.kind === 'attack' && combat?.battle?.active) setTab('attack'); else if (d?.kind === 'spell') setTab('magic');
     }} />
+    {/* in a squad: makes the squad's attack when its leader attacks (also while the card is out of sight) */}
+    <SquadFollower id={npc.id} />
     {/* Out of sight when it is not the active character: the providers above stay, so its turns and combat state carry on */}
     {!hidden && <div className={`rounded-xl border ${accent === 'player' ? 'border-primary/40' : 'border-amber-500/30'} bg-card p-3 space-y-3`}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
