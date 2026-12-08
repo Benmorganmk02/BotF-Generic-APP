@@ -59,6 +59,9 @@ import { Switch } from '@/components/ui/switch';
 import { Swords, Copy, ArrowLeft, Crown, UserPlus, Sword, Trash2, Edit, Eye, Plus, UserCheck, Mail, Map as MapIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useHoldReload } from '@/utils/appUpdate';
+import CampaignShips from '../components/campaign/CampaignShips';
+import ShipDefensePrompts from '../components/campaign/ShipDefensePrompts';
+import { useCampaignShips } from '../hooks/useCampaignShips';
 
 type CampaignChar = GetCampaignCharactersOutputType['characters'][0];
 type Friend = GetFriendRequestsOutputType['friends'][0];
@@ -564,6 +567,8 @@ export default function CampaignPage() {
   const { campaignId } = useParams<{ campaignId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const shipsApi = useCampaignShips(campaignId);
+  const [addShipOpen, setAddShipOpen] = useState(false);
   const [data, setData] = useState<GetCampaignCharactersOutputType | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -1504,6 +1509,8 @@ export default function CampaignPage() {
       <BattleSpellProvider value={spellLink}>
       <BattleCombatProvider value={combatLink}>
       <div className="max-w-4xl mx-auto p-4 max-sm:pb-10 space-y-4">
+        {/* "A ship is attacking your ship": a warning at the top (the roll is in the Ship combat history) */}
+        <ShipDefensePrompts api={shipsApi} note />
         {battle?.active && (
           <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={dropToken} plans={mapPlans} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
             spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote}
@@ -1597,6 +1604,10 @@ export default function CampaignPage() {
           </div>
         )}
 
+        {/* Ships in this campaign, for ship-vs-ship combat */}
+        {campaignId && (
+          <CampaignShips api={shipsApi} campaignId={campaignId} onOpen={id => navigate(`/campaign/${campaignId}/ship/${id}`)} addOpen={addShipOpen} setAddOpen={setAddShipOpen} />
+        )}
         {/* Characters other people made visible to you */}
         {!isGM && (party.length > 0 || partyError) && (
           <div className="space-y-2 pt-2">

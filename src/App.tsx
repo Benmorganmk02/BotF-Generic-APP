@@ -7,6 +7,8 @@ import CharacterSheetPage from './pages/CharacterSheetPage';
 import CampaignPage from './pages/CampaignPage';
 import CampaignCharacterPage from './pages/CampaignCharacterPage';
 import CampaignViewPage from './pages/CampaignViewPage';
+import ShipSheetPage from './pages/ShipSheetPage';
+import CampaignShipPage from './pages/CampaignShipPage';
 import { Toaster } from '@/components/ui/sonner';
 import UpdatePrompt from './components/UpdatePrompt';
 import AppVersion from './components/AppVersion';
@@ -46,9 +48,11 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/" element={<AuthGuard><CharacterListPage /></AuthGuard>} />
         <Route path="/sheet/:id" element={<AuthGuard><CharacterSheetPage /></AuthGuard>} />
+        <Route path="/ship/:id" element={<AuthGuard><ShipSheetPage /></AuthGuard>} />
         <Route path="/campaign/:campaignId" element={<AuthGuard><CampaignPage /></AuthGuard>} />
         <Route path="/campaign/:campaignId/character/:characterId" element={<AuthGuard><CampaignCharacterPage /></AuthGuard>} />
         <Route path="/campaign/:campaignId/view/:characterId" element={<AuthGuard><CampaignViewPage /></AuthGuard>} />
+        <Route path="/campaign/:campaignId/ship/:shipId" element={<AuthGuard><CampaignShipPage /></AuthGuard>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

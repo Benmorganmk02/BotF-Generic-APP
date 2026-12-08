@@ -13,7 +13,8 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Sword, Trash2, LogIn, LogOut, Users, Swords } from 'lucide-react';
+import { Plus, Sword, Trash2, LogIn, LogOut, Users, Swords, Rocket } from 'lucide-react';
+import ShipsTab from '../components/ship/ShipsTab';
 import { toast } from 'sonner';
 
 const TYPE_COLORS: Record<string, string> = {
@@ -112,9 +113,12 @@ export default function CharacterListPage() {
         )}
 
         <Tabs defaultValue="characters">
-          <TabsList className={`mb-4 max-sm:grid max-sm:w-full max-sm:grid-cols-3 ${!isLoggedIn ? 'opacity-60' : ''}`}>
+          <TabsList className={`mb-4 max-sm:grid max-sm:w-full max-sm:grid-cols-4 ${!isLoggedIn ? 'opacity-60' : ''}`}>
             <TabsTrigger value="characters" className="flex items-center gap-1.5 max-sm:px-1 max-sm:text-xs">
               <Sword className="h-3.5 w-3.5 max-[379px]:hidden" />Characters
+            </TabsTrigger>
+            <TabsTrigger value="ships" className="flex items-center gap-1.5 max-sm:px-1 max-sm:text-xs">
+              <Rocket className="h-3.5 w-3.5 max-[379px]:hidden" />Ships
             </TabsTrigger>
             <TabsTrigger value="friends" disabled={!isLoggedIn} className="flex items-center gap-1.5 max-sm:px-1 max-sm:text-xs">
               <Users className="h-3.5 w-3.5 max-[379px]:hidden" />Friends
@@ -169,6 +173,11 @@ export default function CharacterListPage() {
                 ))}
               </div>
             )}
+          </TabsContent>
+
+          {/* Ships Tab */}
+          <TabsContent value="ships">
+            <ShipsTab />
           </TabsContent>
 
           {/* Friends Tab */}

@@ -123,7 +123,7 @@ export default function UpdatePrompt() {
           {!updating && (
             <span className="block text-xs text-amber-100/80">
               {server && server.version && server.version !== __APP_VERSION__ ? `Newest is ${server.version}. ` : ''}
-              Your characters are kept.
+              Your characters and ships are kept.
             </span>
           )}
         </span>
