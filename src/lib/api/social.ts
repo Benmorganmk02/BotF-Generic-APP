@@ -590,10 +590,15 @@ export interface ReadyMessage { senderId: string; key: string; ready: boolean }
 
 export interface PingChannel {
   send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void;
-  sendEndTurn: (m: { charId: string; senderId: string }) => void; sendReady: (m: ReadyMessage) => void; close: () => void;
+  sendEndTurn: (m: { charId: string; senderId: string }) => void; sendReady: (m: ReadyMessage) => void;
+  /** Opportunity attacks: an offer to the screen that runs the attacker, a Disengage or Repose, or an offer let go. */
+  sendOpportunity: (m: OpportunityMessage) => void; close: () => void;
 }
 
-export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void, onEndTurn?: (m: { charId: string; senderId: string }) => void, onReady?: (m: ReadyMessage) => void): PingChannel {
+/** Opportunity attacks over the channel (utils/opportunity): `offer` and `stance` are read with parseOffer / parseStance. */
+export interface OpportunityMessage { senderId: string; offer?: unknown; stance?: unknown; dropped?: string }
+
+export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void, onEndTurn?: (m: { charId: string; senderId: string }) => void, onReady?: (m: ReadyMessage) => void, onOpportunity?: (m: OpportunityMessage) => void): PingChannel {
   const channel: RealtimeChannel = supabase
     .channel(`campaign-ping:${campaignId}`)
     .on('broadcast', { event: 'ping' }, (msg: { payload?: Partial<MapPing> }) => {
@@ -627,8 +632,14 @@ export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void
       const p = msg?.payload;
       if (p && typeof p.key === 'string' && typeof p.senderId === 'string') onReady?.({ senderId: p.senderId, key: p.key, ready: !!p.ready });
     })
+    // Opportunity attacks: who may make one, Disengage and Repose
+    .on('broadcast', { event: 'opportunity' }, (msg: { payload?: Partial<OpportunityMessage> }) => {
+      const p = msg?.payload;
+      if (p && typeof p.senderId === 'string') onOpportunity?.({ senderId: p.senderId, offer: p.offer, stance: p.stance, dropped: typeof p.dropped === 'string' ? p.dropped.slice(0, 40) : undefined });
+    })
     .subscribe();
   return {
+    sendOpportunity: m => { void channel.send({ type: 'broadcast', event: 'opportunity', payload: m }); },
     sendReady: m => { void channel.send({ type: 'broadcast', event: 'ready', payload: m }); },
     send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); },
     sendSpell: s => { void channel.send({ type: 'broadcast', event: 'spell', payload: s }); },

@@ -25,6 +25,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AlertTriangle, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { toast } from 'sonner';
+import { useBattleCombat } from '../../context/BattleCombatContext';
+import { REPOSE_STEP } from '../../utils/opportunity';
+import type { StanceKind } from '../../utils/opportunity';
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 const MAGIC_ROLL_LABEL = 'Magic roll';
@@ -123,9 +126,22 @@ export function NpcMagic({ preset }: { preset?: { bolt: string; n: number } } = 
 // ── Reactions: what this character can do on someone else's turn, shown on its card during combat ─────────
 /** Every reaction the character has right now, in one list that grows as reactions are added to the game: defense rolls
  * waiting for it, a Shield spell, and abilities whose use costs a reaction. `threats`: who is coming at it now. */
-export function ReactionsPanel({ threats, pending, onShield }: { threats: string[]; pending: number; onShield: () => void }) {
+export function ReactionsPanel({ charId, threats, pending, onShield }: { charId?: string; threats: string[]; pending: number; onShield: () => void }) {
   const { character: c, setCharacter } = useChar();
   const { inCombat, reactionsLeft, reactionsMax, spendReaction } = useCombat();
+  // Disengage and Repose (utils/opportunity): on the battle map while combat runs
+  const link = useBattleCombat();
+  const id = charId ?? c.cloudId ?? c.id;
+  const onMap = !!link?.takeStance && !!link.battle?.active && link.battle.combat !== false && link.battle.tokens.some(t => t.id === id && !t.down);
+  const stance = onMap ? link!.stance?.(id) : undefined;
+  const takeStance = (kind: StanceKind) => {
+    if (!spendReaction()) { toast.error('No reactions left this turn', { description: 'New Turn gives them back.' }); return; }
+    link?.takeStance?.(id, kind);
+    toast.success(kind === 'disengage' ? `${c.name} disengages` : `${c.name} reposes`, {
+      description: kind === 'disengage' ? 'For the rest of this round, moving out of an enemy\'s reach gives no opportunity attack. 1 reaction spent.'
+        : `Its next step back (up to ${REPOSE_STEP} m) gives no opportunity attack. 1 reaction spent.`,
+    });
+  };
   const spells = abilityEntries(c.abilities).filter(isMagic);
   const hasShield = spells.some(a => a.treeAbilityId === 'shield');
   const reactive = abilityEntries(c.abilities).filter(a => !isMagic(a)).flatMap(a => {
@@ -133,7 +149,7 @@ export function ReactionsPanel({ threats, pending, onShield }: { threats: string
     return (tree?.uses ?? []).filter(u => u.reactions > 0).map(u => ({ name: a.name, u }));
   });
   if (!inCombat && !threats.length && !pending) return null;
-  if (!hasShield && !reactive.length && !threats.length && !pending) return null;
+  if (!hasShield && !reactive.length && !threats.length && !pending && !onMap) return null;
   const use = (name: string, u: AbilityUse) => {
     if (c.stamina.current < u.sta) { toast.error(`Not enough stamina for ${name} (needs ${u.sta} STA).`); return; }
     if (u.reactions > reactionsLeft) { toast.error(`Not enough reactions for ${name} (needs ${u.reactions}, ${reactionsLeft} left).`); return; }
@@ -157,8 +173,19 @@ export function ReactionsPanel({ threats, pending, onShield }: { threats: string
             {name}{u.label ? `: ${u.label}` : ''} · {describeUse(u)}
           </Button>
         ))}
-        {!hasShield && !reactive.length && <span className="text-[11px] text-muted-foreground">No reaction abilities or spells yet.</span>}
+        {onMap && <>
+          <Button size="sm" variant="outline" className="h-6 text-[11px] px-2" disabled={reactionsLeft < 1 || stance?.kind === 'disengage'} onClick={() => takeStance('disengage')}
+            title="1 reaction: for the rest of this round you can retreat or run out of an enemy's reach without giving it an opportunity attack">
+            {stance?.kind === 'disengage' ? 'Disengaged this round' : 'Disengage · 1 reaction'}
+          </Button>
+          <Button size="sm" variant="outline" className="h-6 text-[11px] px-2" disabled={reactionsLeft < 1 || !!stance} onClick={() => takeStance('repose')}
+            title={`1 reaction: one step back (up to ${REPOSE_STEP} m) without giving an opportunity attack, so the enemy has to come back into your reach`}>
+            {stance?.kind === 'repose' ? `Repose: step back up to ${REPOSE_STEP} m` : 'Repose (step back) · 1 reaction'}
+          </Button>
+        </>}
+        {!hasShield && !reactive.length && !onMap && <span className="text-[11px] text-muted-foreground">No reaction abilities or spells yet.</span>}
       </div>
+      {onMap && <p className="text-[11px] text-muted-foreground">Running out of an enemy's reach, or closing in to fight an enemy whose weapon reaches further, gives it an opportunity attack (1 reaction, with advantage).</p>}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { AttackKind, CombatExchange, RollRecord } from '../utils/combat';
 import type { Declaration } from '../utils/turnOrder';
 import type { Advantage } from './DiceRollContext';
 import type { InjuryLocation } from '../types/character';
+import type { Stance, StanceKind } from '../utils/opportunity';
 
 /** A squad attack: the leader (the member shown on the GM's screen) made it; every member listed makes the same attack
  * with its own sheet (the weapon with the same key, else the same name, else its first of the same kind). */
@@ -25,6 +26,10 @@ export interface CombatSheet {
   takeHit: (ex: CombatExchange) => string;
   /** Uses the character's action for the turn (its defense roll was also its attack). */
   spendAction?: () => boolean;
+  /** Uses one of the character's reactions (an opportunity attack); false when it has none left. */
+  spendReaction?: () => boolean;
+  /** Reactions it has left this turn. */
+  reactionsLeft?: () => number;
 }
 
 /** What a character is aiming an attack at on this screen: shown on the map as its reach and the targets in it. */
@@ -67,6 +72,10 @@ export interface BattleCombatLink {
   squadAttack?: (o: Omit<SquadOrder, 'id'>) => void;
   /** A member made the squad attack (null), or could not (the reason). */
   squadDone?: (orderId: string, memberId: string, skipped: string | null) => void;
+  /** This round's Disengage or Repose of a character (utils/opportunity), if it took one. */
+  stance?: (charId: string) => Stance | undefined;
+  /** The card spent a reaction on Disengage or Repose: everyone's map knows it for the rest of the round. */
+  takeStance?: (charId: string, kind: StanceKind) => void;
   /** A card registers its sheet while it is open; returns the call that unregisters it. */
   register: (charId: string, sheet: CombatSheet) => () => void;
 }

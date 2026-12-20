@@ -117,12 +117,14 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   // On the campaign battle map: this card's sheet defends against attacks and takes their damage
   const combat = useBattleCombat();
   // the card's turn tracker (actions, reactions), reachable from the campaign page while the card is open
-  const tracker = useRef<{ spendAction: (n?: number) => boolean } | null>(null);
+  const tracker = useRef<{ spendAction: (n?: number) => boolean; spendReaction: (n?: number) => boolean; reactionsLeft: number } | null>(null);
   useEffect(() => {
     if (!combat) return;
     return combat.register(npc.id, {
       getChar: () => latest.current,
       spendAction: () => tracker.current?.spendAction() ?? false,
+      spendReaction: () => tracker.current?.spendReaction() ?? false,
+      reactionsLeft: () => tracker.current?.reactionsLeft ?? 0,
       takeHit: ex => {
         const cur = latest.current;
         if (!cur) return '';
@@ -292,7 +294,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
       </div>
 
       {/* Reactions: usable on anyone's turn (a Shield, reaction abilities), with a warning when it is being targeted */}
-      <ReactionsPanel threats={combat?.threatsTo(npc.id) ?? []} pending={combat?.pendingDefenses(npc.id) ?? 0}
+      <ReactionsPanel charId={npc.id} threats={combat?.threatsTo(npc.id) ?? []} pending={combat?.pendingDefenses(npc.id) ?? 0}
         onShield={() => { setTab('magic'); setShieldPreset(p => ({ bolt: 'shield', n: (p?.n ?? 0) + 1 })); }} />
 
       {/* on its turn to act: what it declared, its declared move, End turn */}
@@ -359,7 +361,7 @@ function TurnStarter({ id, signal, endSignal, actSignal, onAct }: { id: string; 
 }
 
 /** Hands the card's turn tracker to the campaign page (so a defense roll that was also an attack can use the action). */
-function TrackerBridge({ to }: { to: React.MutableRefObject<{ spendAction: (n?: number) => boolean } | null> }) {
+function TrackerBridge({ to }: { to: React.MutableRefObject<{ spendAction: (n?: number) => boolean; spendReaction: (n?: number) => boolean; reactionsLeft: number } | null> }) {
   const c = useCombat();
   to.current = c;
   return null;

@@ -319,6 +319,9 @@ export interface CombatExchange {
   /** One bullet of a burst: every bullet of the same burst shares `id`; the target's one defense roll counts against all
    * of its bullets aimed at it. */
   burst?: { id: string; bullet: number; of: number };
+  /** An opportunity attack (utils/opportunity): a reaction, its own roll with advantage; it is not the attacker's melee
+   * roll for the round, and the defender can't counter it. */
+  opportunity?: boolean;
 }
 
 /** The defense is in (with the armor where the attack lands, read from the target's sheet): hit or miss.
@@ -487,6 +490,7 @@ export function parseExchange(raw: unknown): CombatExchange | null {
     rk: typeof r.rk === 'string' ? r.rk.slice(0, 80) : undefined,
     shield: r.shield && typeof r.shield === 'object' ? { had: num((r.shield as Record<string, unknown>).had, 0, 1000), used: num((r.shield as Record<string, unknown>).used, 0, 1000) } : undefined,
     down: r.down === true ? true : undefined,
+    opportunity: r.opportunity === true ? true : undefined,
   };
 }
 

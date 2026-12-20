@@ -10,7 +10,7 @@ import {
   getBattle, saveBattle, subscribeToCampaign, moveMyBattleToken, resetMyBattleMovement, openPingChannel,
   setCampaignAeontide,
 } from '../lib/api/social';
-import type { MapPing, DeclareMessage, PingChannel, ReadyMessage } from '../lib/api/social';
+import type { MapPing, DeclareMessage, PingChannel, ReadyMessage, OpportunityMessage } from '../lib/api/social';
 import type { GetCampaignCharactersOutputType, GetFriendRequestsOutputType, VisibleCampaignCharacter } from '../lib/api/social';
 import { VISIBILITY_LEVELS, visibilityLabel } from '../utils/visibility';
 import type { CharacterVisibility } from '../utils/visibility';
@@ -47,6 +47,10 @@ import { slotOf, squadOf, planForSlot, moveGroup, standingMembers, squadFront, m
 import SquadBar from '../components/campaign/SquadBar';
 import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, parseExchange, resolveDefense, rollExchangeDamage, rollPool, spellPoints, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption, RollRecord } from '../utils/combat';
+import { characterReach, opportunitiesForMove, opportunityOptions, parseOffer, parseStance, stanceKey, REPOSE_STEP } from '../utils/opportunity';
+import type { OpportunityOffer, OpportunityTrigger, Stance, StanceKind } from '../utils/opportunity';
+import { rangeDis, ENGAGEMENT_LABELS } from '../utils/engagement';
+import OpportunityPrompts from '../components/campaign/OpportunityPrompts';
 import type { Advantage } from '../context/DiceRollContext';
 import type { Character } from '../types/character';
 import type { GetCharactersOutputType } from '../lib/api/characters';
@@ -623,6 +627,11 @@ export default function CampaignPage() {
   const appliedHere = useRef<Set<string>>(new Set());
   const sheets = useRef<Map<string, CombatSheet>>(new Map());
   const actionUsed = useRef<Set<string>>(new Set());
+  // Opportunity attacks (utils/opportunity): this round's Disengage / Repose of each character, and the opportunity
+  // attacks waiting (shown on the screen that runs the attacker)
+  const stances = useRef<Map<string, Stance>>(new Map());
+  const [offers, setOffers] = useState<OpportunityOffer[]>([]);
+  const [, setStanceTick] = useState(0);
   const [targeting, setTargeting] = useState<CombatTargeting | null>(null);
   // a squad attack: the leader made it, the other members make it with their own sheets (each reports back once)
   const [squadOrder, setSquadOrder] = useState<SquadOrder | null>(null);
@@ -756,13 +765,15 @@ export default function CampaignPage() {
   const onRemoteEndTurn = useRef<(m: { charId: string; senderId: string }) => void>(() => {});
   const onRemoteReady = useRef<(m: ReadyMessage) => void>(() => {});
   const onReadyMsg = useCallback((m: ReadyMessage) => onRemoteReady.current(m), []);
+  const onRemoteOpportunity = useRef<(m: OpportunityMessage) => void>(() => {});
+  const onOpportunityMsg = useCallback((m: OpportunityMessage) => onRemoteOpportunity.current(m), []);
   const onEndTurnMsg = useCallback((m: { charId: string; senderId: string }) => onRemoteEndTurn.current(m), []);
   useEffect(() => {
     if (!campaignId || !data) return;
-    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg, onReadyMsg);
+    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg, onReadyMsg, onOpportunityMsg);
     pingChannel.current = channel;
     return () => { channel.close(); pingChannel.current = null; };
-  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg, onReadyMsg]);
+  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg, onReadyMsg, onOpportunityMsg]);
 
   // Live, like the duels, for the GM and the players: the campaign row is pushed over Realtime, so combat starting and
   // every token move shows up as it happens. A slow refresh stays as a safety net if the connection drops. While this
@@ -1059,7 +1070,7 @@ export default function CampaignPage() {
     const k = roundKey();
     if (!k) return undefined;
     for (const e of exRef.current.filter(x => x.rk === k && x.kind === 'melee').sort((a, b) => a.at - b.at)) {
-      if (e.attackerId === id) return e.attack;
+      if (e.attackerId === id && !e.opportunity) return e.attack;
       if (e.targetId === id && e.defense && e.defense.by !== 'none') return e.defense;
     }
     return undefined;
@@ -1075,11 +1086,12 @@ export default function CampaignPage() {
   const startAttack = (ex0: CombatExchange) => {
     if (tokenOf(ex0.attackerId)?.down) { toast.error(`${charName(ex0.attackerId)} is down`, { description: 'At 0 health it is out of active play.' }); return; }
     // an attacker that already made its melee roll this round uses it again
-    const own = ex0.kind === 'melee' ? meleeRollOf(ex0.attackerId) : undefined;
+    // (an opportunity attack is a reaction with its own roll)
+    const own = ex0.kind === 'melee' && !ex0.opportunity ? meleeRollOf(ex0.attackerId) : undefined;
     const ex = own ? { ...ex0, attack: { ...ex0.attack, dice: own.dice, rolls: own.rolls, successes: own.successes, threshold: own.threshold } } : ex0;
     // one melee roll each: an attack on someone this character already fought this round (its defense roll was its
     // attack on them) is not made
-    if (ex.kind === 'melee' && foughtWith(ex.attackerId).includes(ex.targetId)) {
+    if (ex.kind === 'melee' && !ex.opportunity && foughtWith(ex.attackerId).includes(ex.targetId)) {
       toast.error(`${charName(ex.attackerId)} already fought ${charName(ex.targetId)} this round`, { description: 'Its defense roll was its attack on them (one melee roll each).' });
       return;
     }
@@ -1108,6 +1120,101 @@ export default function CampaignPage() {
       toast.warning(`${charName(next.attackerId)} attacks ${charName(next.targetId)}!`, { description: `${next.attack.successes} successes with ${next.attack.name}. Roll a defense under the map.`, duration: 10000 });
     }
   };
+  // ── Opportunity attacks (utils/opportunity) ──────────────────────────────
+  /** This screen runs a character: the GM its NPCs, a player their own characters. */
+  const runsChar = (id: string) => { const t = tokenOf(id); return !t ? amGM() : t.kind === 'npc' ? amGM() : t.owner === meId; };
+  const stanceOf = (id: string): Stance | undefined => { const st = stances.current.get(id); return st && st.key === stanceKey(battleRef.current) ? st : undefined; };
+  const addOffer = (o: OpportunityOffer) => setOffers(l => (l.some(k => k.id === o.id) ? l : [...l.filter(k => k.key === o.key), o].slice(-12)));
+  const dropOffer = (id: string, send: boolean) => {
+    setOffers(l => l.filter(k => k.id !== id));
+    if (send) pingChannel.current?.sendOpportunity({ senderId: meId, dropped: id });
+  };
+  /** A character spent a reaction on Disengage or Repose (its card): kept here and sent to everyone. */
+  const takeStance = (charId: string, kind: StanceKind) => {
+    const st: Stance = { kind, key: stanceKey(battleRef.current) };
+    stances.current.set(charId, st);
+    setStanceTick(n => n + 1);
+    pingChannel.current?.sendOpportunity({ senderId: meId, stance: { charId, ...st } });
+  };
+  /** The GM's screen (which knows every sheet) watches every move on the map: anyone a moving token gave an opportunity
+   * attack to is offered one, on the screen that runs them. A Repose step back is used up by the move. */
+  const oppSeen = useRef<Map<string, number>>(new Map());
+  const checkOpportunities = (before: BattleState, after: BattleState) => {
+    if (after.combat === false || !after.active || !amGM()) return;
+    const reach = new Map<string, number>();
+    const reachOf = (id: string) => { if (!reach.has(id)) reach.set(id, characterReach(sheetOf(id))); return reach.get(id)!; };
+    const found: OpportunityTrigger[] = opportunitiesForMove(before, after, reachOf, stanceOf);
+    for (const t of after.tokens) {
+      const b = before.tokens.find(k => k.id === t.id);
+      const st = stanceOf(t.id);
+      if (b && st?.kind === 'repose' && (b.x !== t.x || b.y !== t.y)) {
+        // the step back is used up (a longer move is not a Repose: it gives opportunity attacks as usual)
+        const step = Math.max(Math.abs(b.x - t.x), Math.abs(b.y - t.y));
+        stances.current.delete(t.id);
+        setStanceTick(n => n + 1);
+        pingChannel.current?.sendOpportunity({ senderId: meId, stance: { charId: t.id, kind: 'repose', key: 'used' } });
+        if (step > REPOSE_STEP) toast.info(`That was more than a Repose step (${REPOSE_STEP} m)`, { description: 'A longer move gives opportunity attacks as usual. The reaction stays spent.' });
+      }
+    }
+    const key = stanceKey(after);
+    for (const f of found) {
+      // the same move seen twice (a refresh of the map) gives one offer
+      const sig = `${f.attackerId}:${f.targetId}:${f.reason}:${after.tokens.find(t => t.id === f.targetId)?.x},${after.tokens.find(t => t.id === f.targetId)?.y}`;
+      if (Date.now() - (oppSeen.current.get(sig) ?? 0) < 5000) continue;
+      oppSeen.current.set(sig, Date.now());
+      const o: OpportunityOffer = { ...f, id: newExchangeId(), at_: Date.now(), key };
+      pingChannel.current?.sendOpportunity({ senderId: meId, offer: o });
+      announceOffer(o);
+    }
+  };
+  /** An opportunity attack came up: the screen that runs the attacker gets the choice; the GM and the target's player hear of it. */
+  const announceOffer = (o: OpportunityOffer) => {
+    if (runsChar(o.attackerId)) addOffer(o);
+    if (!runsChar(o.attackerId) && !runsChar(o.targetId) && !amGM()) return;
+    toast.warning(`${charName(o.attackerId)} may make an opportunity attack on ${charName(o.targetId)}`, {
+      id: `opp-${o.attackerId}-${o.targetId}`, duration: 10000,
+      description: `${o.reason === 'leave' ? `${charName(o.targetId)} ran out of its reach without disengaging.` : `${charName(o.targetId)} closed in to fight a weapon that reaches further.`}${runsChar(o.attackerId) ? ' Under the map: Opportunity attack (1 reaction, with advantage) or Let it go.' : ''}`,
+    });
+  };
+  // every change of the map (moves made here or anywhere else) is checked on the GM's screen
+  const oppPrev = useRef<BattleState | null>(null);
+  useEffect(() => {
+    const prev = oppPrev.current;
+    oppPrev.current = battle;
+    if (prev && battle && prev !== battle && prev.startedAt === battle.startedAt) checkOpportunities(prev, battle);
+  }, [battle]); // eslint-disable-line react-hooks/exhaustive-deps
+  onRemoteOpportunity.current = (m: OpportunityMessage) => {
+    if (m.dropped) { dropOffer(m.dropped, false); return; }
+    const st = parseStance(m.stance);
+    if (st) {
+      if (st.stance.key === 'used') stances.current.delete(st.charId); else stances.current.set(st.charId, st.stance);
+      setStanceTick(n => n + 1);
+      return;
+    }
+    const o = parseOffer(m.offer);
+    if (o && o.key === stanceKey(battleRef.current)) announceOffer(o);
+  };
+  /** The attacker takes its opportunity attack: a reaction, its own melee roll with advantage (the weapon's range can
+   * take it away); the target defends as usual. */
+  const takeOpportunity = (o: OpportunityOffer, key: string) => {
+    const att = tokenOf(o.attackerId), tgt = tokenOf(o.targetId);
+    if (!att || !tgt || att.down || tgt.down) { toast.error('That opportunity has passed'); dropOffer(o.id, true); return; }
+    const opt = opportunityOptions(sheetOf(o.attackerId)).find(x => x.key === key);
+    if (!opt) { toast.error('No melee weapon to make it with'); return; }
+    const sheet = sheets.current.get(o.attackerId);
+    if (sheet?.spendReaction && !sheet.spendReaction()) { toast.error(`${charName(o.attackerId)} has no reactions left this turn`); return; }
+    const dis = opt.length ? rangeDis(opt.length, o.at) : 0;
+    const r = rollPool(opt.dice, 'advantage', { disLvl: dis });
+    const tags = ['opportunity attack', 'advantage', dis ? `${dis >= 2 ? 'double ' : ''}disadvantage at ${ENGAGEMENT_LABELS[o.at]}` : ''].filter(Boolean).join(', ');
+    startAttack({
+      id: newExchangeId(), at: Date.now(), senderId: '', attackerId: o.attackerId, targetId: o.targetId, kind: 'melee', gap: o.gap,
+      attack: { name: `${opt.name} (${tags})`, dice: opt.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
+      damage: opt.damage, stage: 'defend', location: DEFAULT_LOCATION, opportunity: true,
+    });
+    if (!sheet?.spendReaction) toast.info(`Take a reaction off ${charName(o.attackerId)} by hand`, { description: 'Its card is not open on this screen.' });
+    dropOffer(o.id, true);
+  };
+  const shownOffers = offers.filter(o => o.key === stanceKey(battle) && runsChar(o.attackerId));
   /** The live sheet of a character (its open card), or the campaign copy. */
   const sheetOf = (id: string): Character | null => {
     const live = sheets.current.get(id)?.getChar();
@@ -1135,8 +1242,8 @@ export default function CampaignPage() {
     const d = battleRef.current?.turns?.decl?.[slotOf(battleRef.current, ex.targetId)];
     const key = roundKey();
     // a defender that already made its melee attack on this attacker this round has used its roll: it just defends
-    const alreadyAttacked = exRef.current.some(e => e.rk === key && e.kind === 'melee' && !e.counter && e.attackerId === ex.targetId && e.targetId === ex.attackerId);
-    if (melee && key && !alreadyAttacked && ex.kind === 'melee' && !ex.counter && defense.by !== 'none' && d?.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(ex.attackerId)) {
+    const alreadyAttacked = exRef.current.some(e => e.rk === key && e.kind === 'melee' && !e.counter && !e.opportunity && e.attackerId === ex.targetId && e.targetId === ex.attackerId);
+    if (melee && key && !alreadyAttacked && ex.kind === 'melee' && !ex.counter && !ex.opportunity && defense.by !== 'none' && d?.kind === 'attack' && d.attack?.startsWith('melee:') && d.targets.includes(ex.attackerId)) {
       done = { ...done, mutual: key };
       const opt = (() => { const c = sheetOf(ex.targetId); return c ? attackOptions(c).find(o => o.key === d.attack) : undefined; })();
       if (opt && defense.successes > ex.attack.successes) {
@@ -1557,6 +1664,7 @@ export default function CampaignPage() {
     declared: id => (battle?.combat !== false ? battle?.turns?.decl?.[slotOf(battle, id)] : undefined),
     actingNow: id => !!(battle?.active && battle.combat !== false && battle.turns?.phase === 'act' && battle.turns.currentId === slotOf(battle, id)),
     squadOrder, squadAttack, squadDone,
+    stance: stanceOf, takeStance,
   };
   // a tap on a token adds it to the attack's targets, or takes it off again
   const pickTarget = (id: string) => battle?.tokens.find(k => k.id === id)?.down ? undefined : setTargeting(t => (t && t.attackerId !== id ? { ...t, targetIds: t.targetIds.includes(id) ? t.targetIds.filter(k => k !== id) : [...t.targetIds, id] } : t));
@@ -1725,8 +1833,9 @@ export default function CampaignPage() {
               targeting={mapTargeting} onPickTarget={pickTarget} attackLines={attackLines} combatNote={combatNote}
               onNextRound={() => nextRound()}
               readyBar={<ReadyBar players={playersToReady(battle, isGM ? meId : undefined).map(p => ({ ...p, ready: readyIds(battle).includes(p.id) }))} meId={meId} isGM={isGM} onReady={pressReady} />}
-              below={<CombatLog exchanges={shownExchanges} nameOf={nameOf} defenseFor={defenseFor} canOverride={e => e.senderId === meId || isGM} canDamage={e => e.senderId === meId || isGM}
-                applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
+              below={<><OpportunityPrompts offers={shownOffers} nameOf={nameOf} optionsFor={id => opportunityOptions(sheetOf(id))} reactionsLeft={id => sheets.current.get(id)?.reactionsLeft?.()}
+                onTake={takeOpportunity} onDrop={o => dropOffer(o.id, true)} /><CombatLog exchanges={shownExchanges} nameOf={nameOf} defenseFor={defenseFor} canOverride={e => e.senderId === meId || isGM} canDamage={e => e.senderId === meId || isGM}
+                applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} /></>} />
           )}
 
           {/* The turn order of the running combat: declare lowest first, act highest first. While it runs, every
