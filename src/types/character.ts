@@ -269,4 +269,6 @@ export interface Character {
   bows: Bow[]; crossbows: Crossbow[]; firearms: Firearm[];
   notes: string; freePicksUsed: number;
   gmModeIncreases: { attributes: Record<string, number>; skills: Record<string, number>; proficiencies: Record<string, number> };
+  /** The melee weapon in hand, by id: opportunity attacks and reach use it. Unset: the first one. */
+  equippedMelee?: string;
 }

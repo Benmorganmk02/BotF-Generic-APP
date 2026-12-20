@@ -47,9 +47,9 @@ import { slotOf, squadOf, planForSlot, moveGroup, standingMembers, squadFront, m
 import SquadBar from '../components/campaign/SquadBar';
 import { attackOptions, armorAt, defenseOptions, DEFAULT_LOCATION, DODGE_ENABLED, RESIST_ENABLED, mergeExchange, newExchangeId, parseExchange, resolveDefense, rollExchangeDamage, rollPool, spellPoints, targetsInReach, tokenGap } from '../utils/combat';
 import type { CombatExchange, DefenseOption, RollRecord } from '../utils/combat';
-import { characterReach, opportunitiesForMove, opportunityOptions, parseOffer, parseStance, stanceKey, REPOSE_STEP } from '../utils/opportunity';
+import { equippedLength, opportunitiesForMove, opportunityOptions, pairKey, parseOffer, parseStance, releasedPairs, stanceKey, REPOSE_STEP } from '../utils/opportunity';
 import type { OpportunityOffer, OpportunityTrigger, Stance, StanceKind } from '../utils/opportunity';
-import { rangeDis, ENGAGEMENT_LABELS } from '../utils/engagement';
+import type { WeaponLength } from '../utils/engagement';
 import OpportunityPrompts from '../components/campaign/OpportunityPrompts';
 import type { Advantage } from '../context/DiceRollContext';
 import type { Character } from '../types/character';
@@ -1070,7 +1070,9 @@ export default function CampaignPage() {
     const k = roundKey();
     if (!k) return undefined;
     for (const e of exRef.current.filter(x => x.rk === k && x.kind === 'melee').sort((a, b) => a.at - b.at)) {
-      if (e.attackerId === id && !e.opportunity) return e.attack;
+      // an opportunity attack and its defense are separate rolls
+      if (e.opportunity) continue;
+      if (e.attackerId === id) return e.attack;
       if (e.targetId === id && e.defense && e.defense.by !== 'none') return e.defense;
     }
     return undefined;
@@ -1097,7 +1099,8 @@ export default function CampaignPage() {
     }
     const sent = upsertExchange({ ...ex, senderId: meId, rk: roundKey() || undefined }, true);
     // a target that already made its melee roll this round defends with it at once (it does not roll again)
-    const theirs = sent.kind === 'melee' ? meleeRollOf(sent.targetId) : undefined;
+    // (an opportunity attack gets a separate defense roll)
+    const theirs = sent.kind === 'melee' && !sent.opportunity ? meleeRollOf(sent.targetId) : undefined;
     if (theirs) {
       settleDefense(sent, { ...theirs, name: `${theirs.name}: this round's melee roll`, by: 'roll' }, true);
       toast.info(`${charName(sent.targetId)} defends with this round's melee roll`, { description: `${theirs.successes} successes against ${sent.attack.successes} (one melee roll each).` });
@@ -1139,25 +1142,31 @@ export default function CampaignPage() {
   /** The GM's screen (which knows every sheet) watches every move on the map: anyone a moving token gave an opportunity
    * attack to is offered one, on the screen that runs them. A Repose step back is used up by the move. */
   const oppSeen = useRef<Map<string, number>>(new Map());
+  // closing in gives one opportunity attack: these (attacker > mover) pairs have had theirs
+  const oppEngaged = useRef<Set<string>>(new Set());
   const checkOpportunities = (before: BattleState, after: BattleState) => {
     if (after.combat === false || !after.active || !amGM()) return;
-    const reach = new Map<string, number>();
-    const reachOf = (id: string) => { if (!reach.has(id)) reach.set(id, characterReach(sheetOf(id))); return reach.get(id)!; };
-    const found: OpportunityTrigger[] = opportunitiesForMove(before, after, reachOf, stanceOf);
+    const lens = new Map<string, WeaponLength | null>();
+    const lengthOf = (id: string) => { if (!lens.has(id)) lens.set(id, equippedLength(sheetOf(id))); return lens.get(id) ?? null; };
+    const found: OpportunityTrigger[] = opportunitiesForMove(before, after, lengthOf, stanceOf, oppEngaged.current);
+    const reposed = new Set<string>();
     for (const t of after.tokens) {
       const b = before.tokens.find(k => k.id === t.id);
       const st = stanceOf(t.id);
       if (b && st?.kind === 'repose' && (b.x !== t.x || b.y !== t.y)) {
         // the step back is used up (a longer move is not a Repose: it gives opportunity attacks as usual)
         const step = Math.max(Math.abs(b.x - t.x), Math.abs(b.y - t.y));
+        if (step <= REPOSE_STEP) reposed.add(t.id);
         stances.current.delete(t.id);
         setStanceTick(n => n + 1);
         pingChannel.current?.sendOpportunity({ senderId: meId, stance: { charId: t.id, kind: 'repose', key: 'used' } });
         if (step > REPOSE_STEP) toast.info(`That was more than a Repose step (${REPOSE_STEP} m)`, { description: 'A longer move gives opportunity attacks as usual. The reaction stays spent.' });
       }
     }
+    for (const k of releasedPairs(after, oppEngaged.current, lengthOf, reposed)) oppEngaged.current.delete(k);
     const key = stanceKey(after);
     for (const f of found) {
+      if (f.reason === 'enter') oppEngaged.current.add(pairKey(f.attackerId, f.targetId));
       // the same move seen twice (a refresh of the map) gives one offer
       const sig = `${f.attackerId}:${f.targetId}:${f.reason}:${after.tokens.find(t => t.id === f.targetId)?.x},${after.tokens.find(t => t.id === f.targetId)?.y}`;
       if (Date.now() - (oppSeen.current.get(sig) ?? 0) < 5000) continue;
@@ -1173,7 +1182,7 @@ export default function CampaignPage() {
     if (!runsChar(o.attackerId) && !runsChar(o.targetId) && !amGM()) return;
     toast.warning(`${charName(o.attackerId)} may make an opportunity attack on ${charName(o.targetId)}`, {
       id: `opp-${o.attackerId}-${o.targetId}`, duration: 10000,
-      description: `${o.reason === 'leave' ? `${charName(o.targetId)} ran out of its reach without disengaging.` : `${charName(o.targetId)} closed in to fight a weapon that reaches further.`}${runsChar(o.attackerId) ? ' Under the map: Opportunity attack (1 reaction, with advantage) or Let it go.' : ''}`,
+      description: `${o.reason === 'leave' ? `${charName(o.targetId)} ran out of its reach without disengaging.` : `${charName(o.targetId)} came into the best range of a weapon that reaches further.`}${runsChar(o.attackerId) ? ' Under the map: Opportunity attack (1 reaction, with advantage) or Let it go.' : ''}`,
     });
   };
   // every change of the map (moves made here or anywhere else) is checked on the GM's screen
@@ -1203,9 +1212,9 @@ export default function CampaignPage() {
     if (!opt) { toast.error('No melee weapon to make it with'); return; }
     const sheet = sheets.current.get(o.attackerId);
     if (sheet?.spendReaction && !sheet.spendReaction()) { toast.error(`${charName(o.attackerId)} has no reactions left this turn`); return; }
-    const dis = opt.length ? rangeDis(opt.length, o.at) : 0;
-    const r = rollPool(opt.dice, 'advantage', { disLvl: dis });
-    const tags = ['opportunity attack', 'advantage', dis ? `${dis >= 2 ? 'double ' : ''}disadvantage at ${ENGAGEMENT_LABELS[o.at]}` : ''].filter(Boolean).join(', ');
+    // it always lands in the weapon's best range: no range disadvantage
+    const r = rollPool(opt.dice, 'advantage');
+    const tags = 'opportunity attack, advantage';
     startAttack({
       id: newExchangeId(), at: Date.now(), senderId: '', attackerId: o.attackerId, targetId: o.targetId, kind: 'melee', gap: o.gap,
       attack: { name: `${opt.name} (${tags})`, dice: opt.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold },
@@ -1272,7 +1281,7 @@ export default function CampaignPage() {
   };
   const defend = (ex: CombatExchange, o: DefenseOption, adv: Advantage) => {
     // one melee roll each: a melee defender that already rolled this round uses that roll
-    const kept = ex.kind === 'melee' && o.key.startsWith('melee:') ? meleeRollOf(ex.targetId) : undefined;
+    const kept = ex.kind === 'melee' && !ex.opportunity && o.key.startsWith('melee:') ? meleeRollOf(ex.targetId) : undefined;
     if (kept) { settleDefense(ex, { ...kept, name: `${kept.name}: this round's melee roll`, by: 'roll' }, true); return; }
     const r = rollPool(o.dice, adv, { advDice: o.advDice, guaranteed: o.guaranteed, disLvl: o.disLvl });
     settleDefense(ex, { name: o.name, dice: o.dice, rolls: r.dice, successes: r.successes, threshold: r.threshold, by: 'roll' }, o.key.startsWith('melee:'));

@@ -1,8 +1,9 @@
 /** Opportunity attacks, Disengage and Repose on the battle map (Amdrick, 2026-12-20).
- * - Coming into engagement range (your weapon's reach) with an enemy whose weapon reaches further: it may make an
- *   opportunity attack.
+ * - Coming into an enemy's best range when its weapon (the one in hand) reaches further than yours: it may make an
+ *   opportunity attack. It always lands in the attacker's best range (no range disadvantage).
  * - Running out of an enemy's reach without disengaging: it may make an opportunity attack.
- * - An opportunity attack costs the attacker a reaction and hits with advantage; the target defends normally.
+ * - An opportunity attack costs the attacker a reaction and hits with advantage; the target defends with a separate
+ *   roll (not its round's opposed melee roll) and can't hit back.
  * - Disengage (1 reaction): for the rest of the round, leaving an enemy's reach gives no opportunity attack (retreat, run).
  * - Repose (1 reaction): one step back that gives no opportunity attack, so a longer weapon can make the enemy come back
  *   into its reach (and so take another opportunity attack).
@@ -23,18 +24,37 @@ export const lengthReach = (len: WeaponLength): number => Math.max(...GOOD_RANGE
 /** Index of an engagement range (Infinity when too far for melee). */
 export const rangeIndex = (r: Engagement | null): number => (r ? ENGAGEMENTS.indexOf(r) : Infinity);
 
-/** The melee attacks a character can make an opportunity attack with (not blocked, with dice), longest reach first. */
-export function opportunityOptions(c: Character | null): AttackOption[] {
+/** The id of the melee weapon behind an attack option (melee:<id>:<head>). */
+const optionWeaponId = (o: AttackOption) => (o.key.startsWith('melee:') ? o.key.split(':')[1] : '');
+
+/** The melee attacks a character has (not blocked, with dice). */
+function meleeOptions(c: Character | null): AttackOption[] {
   if (!c) return [];
-  return attackOptions(c).filter(o => o.kind === 'melee' && !o.blocked && o.dice > 0 && o.length)
-    .sort((a, b) => lengthReach(b.length!) - lengthReach(a.length!) || b.dice - a.dice);
+  return attackOptions(c).filter(o => o.kind === 'melee' && !o.blocked && o.dice > 0 && o.length);
 }
 
-/** How far a character reaches in melee: its longest melee weapon (first guess: the longest one it has, whatever is in
- * hand). -1 with no melee weapon (it can't make opportunity attacks). */
+/** The melee weapon in hand (Amdrick: the equipped one decides): the one picked with Equip on the sheet or NPC card,
+ * else the first melee weapon it has. */
+export function equippedMeleeId(c: Character | null): string {
+  const ids = (c?.weapons ?? []).map(w => w.id);
+  return c?.equippedMelee && ids.includes(c.equippedMelee) ? c.equippedMelee : ids[0] ?? '';
+}
+
+/** What an opportunity attack is made with: the equipped weapon's attacks (one per head). */
+export function opportunityOptions(c: Character | null): AttackOption[] {
+  const id = equippedMeleeId(c);
+  return meleeOptions(c).filter(o => optionWeaponId(o) === id);
+}
+
+/** The equipped weapon's length (null: no usable melee weapon in hand, so no opportunity attacks). */
+export function equippedLength(c: Character | null): WeaponLength | null {
+  return opportunityOptions(c)[0]?.length ?? null;
+}
+
+/** How far a character reaches in melee with the weapon in hand (-1 with none). */
 export function characterReach(c: Character | null): number {
-  const o = opportunityOptions(c)[0];
-  return o?.length ? lengthReach(o.length) : -1;
+  const len = equippedLength(c);
+  return len ? lengthReach(len) : -1;
 }
 
 /** What a character did with a reaction this round to move safely. */
@@ -62,11 +82,15 @@ function pathOf(from: { x: number; y: number }, to: { x: number; y: number }): {
   return Array.from({ length: n + 1 }, (_, i) => ({ x: Math.round(from.x + ((to.x - from.x) * i) / n), y: Math.round(from.y + ((to.y - from.y) * i) / n) }));
 }
 
-/** Who gets an opportunity attack on a token that moved from `from` to where it is in `after`:
- * - an enemy it came into engagement range with (its own weapon's reach), when that enemy reaches further (one each);
- * - an enemy whose reach it was in and left, unless it disengaged this round, or this is its Repose step back.
+/** Who gets an opportunity attack on a token that moved from `from` to where it is in `after`. It can only happen
+ * where the mover is in the attacker's best range (one of its weapon's own ranges), and it is made there:
+ * - closing in: the mover comes closer and passes through the attacker's best range, when the attacker's weapon reaches
+ *   further than the mover's; once per closing in (`engaged` holds the pairs already attacked, until the mover is out of
+ *   reach again or the attacker reposes);
+ * - running: the mover was in the attacker's best range on its way and ends out of its reach, unless it disengaged
+ *   this round, or this is its Repose step back.
  * Only while combat runs; nobody who is down. */
-export function opportunityTriggers(after: BattleState, moverId: string, from: { x: number; y: number }, reachOf: (id: string) => number, stance: Stance | undefined): OpportunityTrigger[] {
+export function opportunityTriggers(after: BattleState, moverId: string, from: { x: number; y: number }, lengthOf: (id: string) => WeaponLength | null, stance: Stance | undefined, engaged: ReadonlySet<string> = new Set()): OpportunityTrigger[] {
   if (after.combat === false) return [];
   const mover = after.tokens.find(t => t.id === moverId);
   if (!mover || mover.down) return [];
@@ -75,39 +99,52 @@ export function opportunityTriggers(after: BattleState, moverId: string, from: {
   const key = stanceKey(after);
   const disengaged = stance?.key === key && stance.kind === 'disengage';
   const reposing = stance?.key === key && stance.kind === 'repose' && stepCost(from, mover) <= REPOSE_STEP;
-  const myReach = reachOf(moverId);
+  const myLen = lengthOf(moverId);
+  const myReach = myLen ? lengthReach(myLen) : -1;
   const out: OpportunityTrigger[] = [];
   for (const foe of after.tokens) {
     if (foe.id === moverId || foe.down || sideOf(foe) === sideOf(mover)) continue;
-    const reach = reachOf(foe.id);
-    if (reach < 0) continue;
+    const len = lengthOf(foe.id);
+    if (!len) continue;
+    const reach = lengthReach(len);
+    const best = GOOD_RANGES[len].map(r => ENGAGEMENTS.indexOf(r));
     const idx = path.map(p => rangeIndex(engagementBetween(foe, p)));
-    const inside = idx.map(i => i <= reach);
-    const endIn = inside[inside.length - 1];
-    if (!inside.some(Boolean)) continue;
-    // it strikes where the mover is furthest off inside its reach: that is always one of its weapon's own ranges
-    const best = idx.reduce((k, i, n) => (i <= reach && (k < 0 || i > idx[k]) ? n : k), -1);
-    const hit = { at: ENGAGEMENTS[idx[best]], gap: tokenGap(foe, path[best]) };
-    // running out of its reach (or through it) without disengaging
-    if (!endIn && !disengaged && !reposing) {
-      out.push({ attackerId: foe.id, targetId: moverId, reason: 'leave', ...hit });
+    // where on the way it was in the attacker's best range (the furthest such point: where the strike lands)
+    const at = idx.reduce((k, i, n) => (best.includes(i) && (k < 0 || i > idx[k]) ? n : k), -1);
+    if (at < 0) continue;
+    const hit = { at: ENGAGEMENTS[idx[at]], gap: tokenGap(foe, path[at]) };
+    const endOut = idx[idx.length - 1] > reach;
+    if (endOut) {
+      if (!disengaged && !reposing) out.push({ attackerId: foe.id, targetId: moverId, reason: 'leave', ...hit });
       continue;
     }
-    // coming into engagement range (the mover's own reach; without a melee weapon, the foe's) with a longer weapon:
-    // a Repose step back makes the mover come in again
-    const entry = myReach >= 0 ? myReach : reach;
-    const engagedAt = idx.map(i => i <= entry);
-    if (reach > myReach && !engagedAt[0] && engagedAt.some(Boolean)) out.push({ attackerId: foe.id, targetId: moverId, reason: 'enter', ...hit });
+    const closer = tokenGap(foe, mover) < tokenGap(foe, from) || idx[idx.length - 1] < idx[0];
+    if (closer && reach > myReach && !engaged.has(pairKey(foe.id, moverId))) out.push({ attackerId: foe.id, targetId: moverId, reason: 'enter', ...hit });
   }
   return out;
 }
 
+/** The pair (attacker, mover) for the closing-in rule: one opportunity attack per closing in. */
+export const pairKey = (attackerId: string, moverId: string) => `${attackerId}>${moverId}`;
+
 /** Every opportunity attack a move of the map gives (several tokens can move at once: a squad). */
-export function opportunitiesForMove(before: BattleState, after: BattleState, reachOf: (id: string) => number, stanceOf: (id: string) => Stance | undefined): OpportunityTrigger[] {
+export function opportunitiesForMove(before: BattleState, after: BattleState, lengthOf: (id: string) => WeaponLength | null, stanceOf: (id: string) => Stance | undefined, engaged: ReadonlySet<string> = new Set()): OpportunityTrigger[] {
   const was = new Map<string, BattleToken>(before.tokens.map(t => [t.id, t]));
   return after.tokens.flatMap(t => {
     const b = was.get(t.id);
-    return b && (b.x !== t.x || b.y !== t.y) ? opportunityTriggers(after, t.id, b, reachOf, stanceOf(t.id)) : [];
+    return b && (b.x !== t.x || b.y !== t.y) ? opportunityTriggers(after, t.id, b, lengthOf, stanceOf(t.id), engaged) : [];
+  });
+}
+
+/** After a move, the closing-in pairs that end: a mover out of the attacker's reach again, or an attacker that reposed
+ * (the mover has to come in again). */
+export function releasedPairs(after: BattleState, engaged: ReadonlySet<string>, lengthOf: (id: string) => WeaponLength | null, reposed: ReadonlySet<string>): string[] {
+  return [...engaged].filter(k => {
+    const [a, m] = k.split('>');
+    if (reposed.has(a)) return true;
+    const ta = after.tokens.find(t => t.id === a), tm = after.tokens.find(t => t.id === m);
+    const len = lengthOf(a);
+    return !ta || !tm || !len || rangeIndex(engagementBetween(ta, tm)) > lengthReach(len);
   });
 }
 

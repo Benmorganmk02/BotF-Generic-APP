@@ -185,7 +185,7 @@ export function ReactionsPanel({ charId, threats, pending, onShield }: { charId?
         </>}
         {!hasShield && !reactive.length && !onMap && <span className="text-[11px] text-muted-foreground">No reaction abilities or spells yet.</span>}
       </div>
-      {onMap && <p className="text-[11px] text-muted-foreground">Running out of an enemy's reach, or closing in to fight an enemy whose weapon reaches further, gives it an opportunity attack (1 reaction, with advantage).</p>}
+      {onMap && <p className="text-[11px] text-muted-foreground">Running out of an enemy's reach, or coming into the best range of an enemy whose weapon in hand reaches further, gives it an opportunity attack (1 reaction, with advantage). Equip your weapon in hand on the Weapons tab.</p>}
     </div>
   );
 }

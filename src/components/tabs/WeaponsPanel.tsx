@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
+import EquipButton from '../sheet/EquipButton';
 import type { Weapon, Bow, Crossbow, Firearm } from '../../types/character';
 import WeaponBuilder from './WeaponBuilder';
 import SwordBuilder from './SwordBuilder';
@@ -173,7 +174,7 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
         </div>}
 
         {!(swordDef && linkedProf) && <OpponentCounter />}
-        {!(swordDef && linkedProf) && <EngagementPicker len={wLen} at={range.at} onChange={range.setAt} />}
+        <div className="flex items-center gap-2 flex-wrap">{!(swordDef && linkedProf) && <EngagementPicker len={wLen} at={range.at} onChange={range.setAt} />}<EquipButton id={weapon.id} /></div>
 
         {validHeads.map((h, i) => {
           const mult = getTotalMultiplierForHandedness(h.category, h.subType, grip);

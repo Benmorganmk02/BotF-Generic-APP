@@ -9,6 +9,7 @@ import FullAutoRolls from '../sheet/FullAutoRolls';
 import { burstBullets } from '../../utils/burstFire';
 import { InjuryPenaltyNote, useInjuryPenalty } from '../sheet/InjuryPenalty';
 import { useChar } from '../../context/CharacterContext';
+import EquipButton from '../sheet/EquipButton';
 import { useDiceRoll } from '../../context/DiceRollContext';
 import { useCombat } from '../../context/CombatContext';
 import type { Bow, Crossbow, Firearm, Weapon } from '../../types/character';
@@ -80,7 +81,7 @@ function MeleeRow({ w }: { w: Weapon }) {
         </span>
       )}
       {prof ? (
-        <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />{multiDice > 0 && <span className="text-[10px] text-muted-foreground">(+{multiDice}d6 extra opponents)</span>}<RollButton label={`${w.name} Attack`} diceCount={dice} size="sm" inherentDisadvLvl={range.dis} /><EngagementPicker len={wLen} at={range.at} onChange={range.setAt} compact /></span>
+        <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />{multiDice > 0 && <span className="text-[10px] text-muted-foreground">(+{multiDice}d6 extra opponents)</span>}<RollButton label={`${w.name} Attack`} diceCount={dice} size="sm" inherentDisadvLvl={range.dis} /><EngagementPicker len={wLen} at={range.at} onChange={range.setAt} compact /><EquipButton id={w.id} /></span>
       ) : (
         <span className="text-[11px] text-muted-foreground italic">no proficiency linked</span>
       )}
