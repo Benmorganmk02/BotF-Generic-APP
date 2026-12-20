@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Ship, ShipHit, ShipMapPos } from '../types/ship';
-import { normalizeShip, applyShipDamage, isShipDestroyed } from '../utils/shipData';
+import { normalizeShip, applyShipDamage, isShipDestroyed, endTurn, getMoveAllowance, resetMapForRound } from '../utils/shipData';
 import type { ShipDamageResult } from '../utils/shipData';
 import {
   getCampaignShips, subscribeToCampaignShips, openShipCombatChannel, hitCampaignShip, saveCampaignShip,
@@ -24,6 +24,8 @@ export interface LoadedCampaignShip extends CampaignShip { ship: Ship }
 const parse = (c: CampaignShip): LoadedCampaignShip | null => {
   try { return { ...c, ship: normalizeShip(JSON.parse(c.data) as Ship) }; } catch { return null; }
 };
+/** One attack's id: the two ships and the target's round, so a new round asks again. */
+const requestId = (attackerId: string, target: LoadedCampaignShip) => `${attackerId}>${target.id}:${target.ship.roundId ?? '0'}`;
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 /** The campaign's ships, kept up to date live, and the messages of ship-vs-ship combat: asking a target to roll its
@@ -34,7 +36,7 @@ export function useCampaignShips(campaignId: string | undefined, opts?: { onHit?
   const [userId, setUserId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [requests, setRequests] = useState<DefenseRequest[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<string, DefenseAnswer>>({});
   // the ship combat history, kept on this device
   const logKey = campaignId ? `botv_ship_log:${campaignId}` : '';
@@ -69,6 +71,7 @@ export function useCampaignShips(campaignId: string | undefined, opts?: { onHit?
   const pendingMoves = useRef(0);
   const shipsRef = useRef(ships);
   shipsRef.current = ships;
+  const moveShipRef = useRef<(shipId: string, patch: Partial<ShipMapPos> | null) => Promise<void>>(async () => {});
 
   const refresh = useCallback(async (): Promise<LoadedCampaignShip[]> => {
     if (!campaignId) return [];
@@ -92,9 +95,10 @@ export function useCampaignShips(campaignId: string | undefined, opts?: { onHit?
     void refresh();
     const unsubscribe = subscribeToCampaignShips(campaignId, () => { void refresh(); });
     const ch = openShipCombatChannel(campaignId, {
-      request: r => { setRequests(prev => [...prev.filter(x => x.attackId !== r.attackId), r]); logRequest(r); },
-      answer: a => { setAnswers(prev => ({ ...prev, [a.attackId]: a })); setRequests(prev => prev.filter(x => x.attackId !== a.attackId)); logAnswer(a); },
-      cancel: id => setRequests(prev => prev.filter(x => x.attackId !== id)),
+      // (the messages only fill in the history and look again at once; who must roll comes from the saved ships, see `requests`)
+      request: r => { logRequest(r); void refresh(); },
+      answer: a => { setAnswers(prev => ({ ...prev, [a.attackId]: a })); logAnswer(a); void refresh(); },
+      cancel: () => { void refresh(); },
       hit: (targetId, notice) => { void refresh(); onHit.current?.(targetId); if (notice) logHit(targetId, notice); },
     });
     channel.current = ch;
@@ -103,35 +107,64 @@ export function useCampaignShips(campaignId: string | undefined, opts?: { onHit?
     return () => { unsubscribe(); ch.close(); channel.current = null; window.clearInterval(timer); };
   }, [campaignId, refresh, logRequest, logAnswer, logHit]);
 
-  /** Ask whoever runs the target to roll its Sublight Maneuvering; their answer arrives in `answers` under the returned id. */
+  /** Who still has to roll: every ship that another ship on the space map is attacking this round (its `map.target`) and that has
+   * not rolled its Sublight Maneuvering yet. Read from the saved ships, so it shows on every screen that runs the target (its owner's
+   * and the GM's), also after a reload or a dropped connection, and it goes away by itself once the target has rolled. */
+  const requests = useMemo<DefenseRequest[]>(() => {
+    const out: DefenseRequest[] = [];
+    for (const a of ships) {
+      const tid = a.ship.map?.target;
+      if (!tid || isShipDestroyed(a.ship)) continue;
+      const t = ships.find(x => x.id === tid);
+      if (!t?.ship.map || t.ship.map.rolled || isShipDestroyed(t.ship)) continue;
+      const attackId = requestId(a.id, t);
+      if (!dismissed.includes(attackId)) out.push({ attackId, attackerShipId: a.id, attackerName: a.name, targetShipId: t.id, targetName: t.name, senderId: a.ownerId });
+    }
+    return out;
+  }, [ships, dismissed]);
+
+  /** Attack a ship this round: saved on our own ship (its `map.target`), so the target's side is asked to roll its maneuvering until it
+   * has. Its roll is then read straight from its saved ship. */
   const requestDefense = useCallback((attacker: { id: string; name: string }, target: { id: string; name: string }): string => {
-    const attackId = newId();
-    const req: DefenseRequest = { attackId, attackerShipId: attacker.id, attackerName: attacker.name, targetShipId: target.id, targetName: target.name, senderId: userId };
-    channel.current?.requestDefense(req);
-    // shown here too: in the history, and as a prompt when this screen runs the target as well (the GM running both ships)
-    setRequests(prev => [...prev.filter(x => x.attackId !== attackId), req]);
-    logRequest(req);
+    const t = shipsRef.current.find(s => s.id === target.id);
+    const attackId = t ? requestId(attacker.id, t) : newId();
+    const me = shipsRef.current.find(s => s.id === attacker.id);
+    if (me?.ship.map && me.ship.map.target !== target.id) void moveShipRef.current(attacker.id, { target: target.id });
+    if (t?.ship.map && !t.ship.map.rolled) {
+      const req: DefenseRequest = { attackId, attackerShipId: attacker.id, attackerName: attacker.name, targetShipId: target.id, targetName: target.name, senderId: userId };
+      channel.current?.requestDefense(req);
+      logRequest(req);
+    }
     return attackId;
   }, [userId, logRequest]);
 
+  /** The target's side rolled its Sublight Maneuvering: saved as that ship's roll for the round (it also sets how far it may turn). */
   const answerDefense = useCallback((req: DefenseRequest, successes: number, by: string) => {
-    channel.current?.answer({ attackId: req.attackId, successes, by });
-    // answering on this device too (the GM running both ships)
-    setAnswers(prev => ({ ...prev, [req.attackId]: { attackId: req.attackId, successes, by } }));
-    setRequests(prev => prev.filter(x => x.attackId !== req.attackId));
-    logAnswer({ attackId: req.attackId, successes, by });
+    const n = Math.max(0, Math.round(successes));
+    void moveShipRef.current(req.targetShipId, { maneuver: n, rolled: true });
+    channel.current?.answer({ attackId: req.attackId, successes: n, by });
+    setAnswers(prev => ({ ...prev, [req.attackId]: { attackId: req.attackId, successes: n, by } }));
+    logAnswer({ attackId: req.attackId, successes: n, by });
   }, [logAnswer]);
 
-  const dismissRequest = useCallback((attackId: string) => setRequests(prev => prev.filter(x => x.attackId !== attackId)), []);
+  const dismissRequest = useCallback((attackId: string) => setDismissed(prev => [...prev, attackId]), []);
 
   /** Fire at a ship: read its newest numbers, apply the damage (shields first, then hull and structure together) and save it. */
-  const fire = useCallback(async (attackerName: string, targetShipId: string, damage: number, info?: { attackId?: string; attackerShipId?: string }): Promise<ShipDamageResult> => {
+  /** `check` works the damage out again from the newest positions and rolls (a ship may have flown out of range meanwhile): it gives
+   * the damage, or the reason the attack can't be made. */
+  const fire = useCallback(async (attackerName: string, targetShipId: string, damage: number, info?: { attackId?: string; attackerShipId?: string; check?: (list: LoadedCampaignShip[]) => number | string }): Promise<ShipDamageResult> => {
     const list = await refresh();
     const target = list.find(s => s.id === targetShipId);
     if (!target) throw new Error('That ship is no longer in the campaign.');
     if (isShipDestroyed(target.ship)) throw new Error(`${target.name} is already destroyed.`);
     const attacker = info?.attackerShipId ? list.find(s => s.id === info.attackerShipId) : undefined;
     if (attacker && isShipDestroyed(attacker.ship)) throw new Error(`${attacker.name} is destroyed and can't fire.`);
+    if (info?.check && list.length) {
+      const c = info.check(list);
+      if (typeof c === 'string') throw new Error(c);
+      damage = c;
+    }
+    if (damage <= 0) throw new Error('No weapon can hit it.');
     const r = applyShipDamage(target.ship, damage);
     const hit: ShipHit = {
       id: newId(), at: new Date().toISOString(), attacker: attackerName.slice(0, 60),
@@ -165,6 +198,37 @@ export function useCampaignShips(campaignId: string | undefined, opts?: { onHit?
     finally { if (--pendingMoves.current === 0) void refresh(); }
   }, [refresh]);
 
-  return { ships, isGM, userId, loading, error, refresh, requests, answers, requestDefense, answerDefense, dismissRequest, fire, moveShip, log, clearLog };
+  moveShipRef.current = moveShip;
+
+  /** New round (the same action as a new turn), for every ship this screen runs (its owner's, or all of them for the GM): shields
+   * are kept up or recharged from the reactor points put into the shield generators (endTurn), the reactor points stay as set, and on
+   * the space map each ship starts again: nothing flown or turned, a new maneuvering roll to make and no target.
+   * Ships must fly their full distance first; the GM can go on anyway (`force`). `current`: a ship open in an editor on this screen,
+   * with changes that may not be saved yet. */
+  const newRound = useCallback(async (opts: { force?: boolean; current?: Record<string, Ship> } = {}): Promise<{ unfinished?: string; notes: string[]; count: number }> => {
+    const mine = shipsRef.current.filter(s => s.canEdit).map(s => ({ row: s, ship: opts.current?.[s.id] ? { ...opts.current[s.id], map: s.ship.map, lastHit: s.ship.lastHit } : s.ship }));
+    const left = (sh: Ship) => (sh.map && !isShipDestroyed(sh) ? Math.max(0, getMoveAllowance(sh) - (sh.map.moved ?? 0)) : 0);
+    const unfinished = mine.filter(m => left(m.ship) >= 1);
+    if (unfinished.length && !opts.force) return { unfinished: unfinished.map(m => `${m.row.name} (${Math.round(left(m.ship))} more)`).join(', '), notes: [], count: 0 };
+    const roundId = newId();
+    const notes: string[] = [];
+    const next = mine.map(m => {
+      const r = endTurn(m.ship);
+      if (r.note) notes.push(`${m.row.name}: ${r.note}`);
+      const ship: Ship = { ...r.ship, roundId, ...(m.ship.map ? { map: resetMapForRound(m.ship.map) } : {}) };
+      return { row: m.row, ship };
+    });
+    shipsRef.current = shipsRef.current.map(s => next.find(n => n.row.id === s.id) ? { ...s, ship: next.find(n => n.row.id === s.id)!.ship } : s);
+    setShips(shipsRef.current);
+    setDismissed([]);
+    pendingMoves.current++;
+    seq.current++;
+    try { await Promise.all(next.map(n => saveCampaignShip({ campaignShipId: n.row.id, name: n.row.name, data: JSON.stringify(n.ship) }))); }
+    finally { if (--pendingMoves.current === 0) void refresh(); }
+    channel.current?.cancel('round');
+    return { notes, count: next.length };
+  }, [refresh]);
+
+  return { ships, isGM, userId, loading, error, refresh, requests, answers, requestDefense, answerDefense, dismissRequest, fire, moveShip, newRound, log, clearLog };
 }
 export type CampaignShipsApi = ReturnType<typeof useCampaignShips>;

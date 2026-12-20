@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { CampaignShipsApi, LoadedCampaignShip } from '../../hooks/useCampaignShips';
 import type { ShipMapPos } from '../../types/ship';
 import {
-  SPACE_MAP, TURN_PER_SUCCESS, shipDistance, planForwardMove, forwardMoveFan, forwardMovePaths, overrideMove, SHIP_OVERRIDE_RESISTANCE, isShipDestroyed, attackArc, ARC_LABELS, getWeaponRange, getWeaponArc, getMoveAllowance, getTurnAllowance,
+  SPACE_MAP, TURN_PER_SUCCESS, shipDistance, planForwardMove, forwardMoveFan, forwardMovePaths, overrideMove, SHIP_OVERRIDE_RESISTANCE, isShipDestroyed, attackArc, ARC_LABELS, getWeaponRange, getWeaponArc, getMoveAllowance, getTurnAllowance, getShipPhase, shipsStillMoving,
 } from '../../utils/shipData';
 import { Button } from '@/components/ui/button';
-import { RotateCcw, RotateCw, X, MapPin, RefreshCw, Undo2 } from 'lucide-react';
+import { RotateCcw, RotateCw, X, MapPin, Undo2, Check, SkipForward } from 'lucide-react';
+import NewRoundButton from '../ship/NewRoundButton';
 import { toast } from 'sonner';
 
 const r0 = (n: number) => Math.round(n);
@@ -67,6 +68,11 @@ export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShip
     if (!s.canEdit) return;
     setSelected(s.id);
     if (isShipDestroyed(s.ship)) return; // a wreck does not fly
+    // between its first move and its attack a ship waits (the GM can still fly it)
+    if (!isGM && s.ship.map && getShipPhase(s.ship) === 'attack') {
+      toast.info(`${s.name} has made its first move: it attacks next${stillMoving.length ? ` (once ${stillMoving.map(x => x.name).join(', ')} ${stillMoving.length === 1 ? 'has' : 'have'} moved)` : ''}, then finishes its move. Pass on the attack to finish moving now.`);
+      return;
+    }
     const p = s.ship.map!;
     svg.current?.setPointerCapture(e.pointerId);
     setDrag({ id: s.id, from: { x: p.x, y: p.y }, to: { x: p.x, y: p.y }, facing: p.facing, length: 0, turn: 0, theta: 0 });
@@ -100,19 +106,12 @@ export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShip
     if (!sel || !pv || !isGM) return;
     save(sel.id, { x: pv.x, y: pv.y, facing: pv.facing, moved: pv.moved ?? 0, turned: pv.turned ?? 0, prev: undefined });
   };
+  // Round phases: first moves, then attacks (once every ship has made its first move), then finishing moves
+  const stillMoving = shipsStillMoving(placed);
+  const firstMoveDone = (id: string) => save(id, { firstMove: true });
+  const passAttack = (id: string) => save(id, { attacked: true });
   // Ships must fly their full distance every round (in one go, or part now to get in range and the rest later in the round)
   const mustFly = (s: LoadedCampaignShip) => (s.ship.map && !isShipDestroyed(s.ship) ? flyLeft(s) : 0);
-  const startRound = () => {
-    placed.filter(s => s.canEdit).forEach(s => save(s.id, { ...s.ship.map!, moved: 0, turned: 0, maneuver: 0, prev: undefined }));
-    toast.success('New round: flying, turning and maneuvering successes are reset for your ships.');
-  };
-  const newRound = () => {
-    const unfinished = placed.filter(s => s.canEdit && mustFly(s) >= 1);
-    if (!unfinished.length) return startRound();
-    const list = unfinished.map(s => `${s.name} (${r0(mustFly(s))} more)`).join(', ');
-    if (isGM) toast.warning(`Ships must fly their full distance each round: ${list}.`, { action: { label: 'New round anyway', onClick: startRound }, duration: 10000 });
-    else toast.error(`Ships must fly their full distance before the round ends: ${list}.`);
-  };
 
   // the focus ship's weapons: the longest range as a ring, the widest firing arc as a wedge
   const weapons = (focus?.ship.modules ?? []).filter(m => m.category === 'weapon');
@@ -132,6 +131,7 @@ export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShip
   // the selected ship's movement cone (the GM's too: the GM flies by the same rules unless overriding)
   const cone = (() => {
     if (!sel?.ship.map || !sel.canEdit || selMove <= 0 || isShipDestroyed(sel.ship)) return null;
+    if (!isGM && getShipPhase(sel.ship) === 'attack') return null; // waiting to attack: no moving now
     const p = sel.ship.map, tl = turnLeft(sel);
     const fan = forwardMoveFan(p, selMove, tl, 24);
     const paths = forwardMovePaths(p, selMove, tl);
@@ -220,13 +220,16 @@ export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShip
                   <Button size="icon" variant="outline" className="h-7 w-7" aria-label="Turn left" onClick={() => turn(-5)}><RotateCcw className="h-3.5 w-3.5" /></Button>
                   <Button size="icon" variant="outline" className="h-7 w-7" aria-label="Turn right" onClick={() => turn(5)}><RotateCw className="h-3.5 w-3.5" /></Button>
                 </>}
+                {!isShipDestroyed(sel.ship) && getShipPhase(sel.ship) === 'move' && (sel.ship.map.moved ?? 0) >= 1 && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => firstMoveDone(sel.id)}><Check className="h-3 w-3 mr-1" />First move done</Button>}
+                {!isShipDestroyed(sel.ship) && getShipPhase(sel.ship) === 'move' && (sel.ship.map.moved ?? 0) < 1 && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => firstMoveDone(sel.id)}><Check className="h-3 w-3 mr-1" />Don't move first</Button>}
+                {!isShipDestroyed(sel.ship) && getShipPhase(sel.ship) === 'attack' && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => passAttack(sel.id)}><SkipForward className="h-3 w-3 mr-1" />{(sel.ship.map.fired ?? []).length ? 'Done attacking' : 'Pass on the attack'}</Button>}
                 {isGM && sel.ship.map.prev && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={returnShip}><Undo2 className="h-3 w-3 mr-1" />Return ship</Button>}
                 <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { save(sel.id, null); setSelected(null); }}><X className="h-3 w-3 mr-1" />Take off map</Button>
               </>
             ) : <span className="text-muted-foreground">tap the map to place it</span>}
           </>
         ) : <span className="text-muted-foreground">Tap or drag one of your ships.</span>}
-        {placed.some(s => s.canEdit) && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs ml-auto" onClick={newRound}><RefreshCw className="h-3 w-3 mr-1" />New round</Button>}
+        {placed.some(s => s.canEdit) && <NewRoundButton api={api} className="h-7 px-2 text-xs ml-auto" />}
         {unplaced.length > 0 && (
           <span className="flex items-center gap-1 flex-wrap max-sm:w-full">
             <span className="text-muted-foreground">Not on the map:</span>
@@ -234,6 +237,13 @@ export default function SpaceMap({ api, focusId, targetId }: { api: CampaignShip
           </span>
         )}
       </div>
+      {placed.length > 1 && (
+        <p className="text-[11px] text-muted-foreground" data-ship-phase={stillMoving.length ? 'move' : 'attack'}>
+          <span className={stillMoving.length ? 'text-emerald-400 font-semibold' : ''}>1. First moves</span> → <span className={!stillMoving.length ? 'text-sky-400 font-semibold' : ''}>2. Attacks</span> → 3. Finish moves, then New round.{' '}
+          {stillMoving.length ? `Attacks wait until every ship has made its first move: still to move ${stillMoving.map(x => x.name).join(', ')}.` : 'Every ship has made its first move: attack (or pass), then finish your move.'}
+          {sel?.ship.map && sel.canEdit && !isShipDestroyed(sel.ship) && ` ${sel.name}: ${getShipPhase(sel.ship) === 'move' ? 'making its first move (fly part of the distance, then press First move done)' : getShipPhase(sel.ship) === 'attack' ? 'waiting to attack' : 'attacked: finish its move'}.`}
+        </p>
+      )}
       {sel?.ship.map && isShipDestroyed(sel.ship) && <p className="text-[11px] text-red-400">{sel.name} is destroyed (its Hull or Structural Integrity is at 0): it can't fly, fire or be targeted.{isGM ? ' To bring it back, raise its Hull and Structure above 0 on its Hull & Reactor tab.' : ''}</p>}
       {sel?.ship.map && sel.canEdit && mustFly(sel) >= 1 && getMoveAllowance(sel.ship) > 0 && <p className="text-[11px] text-amber-400">{sel.name} must fly its full {r0(getMoveAllowance(sel.ship))} units this round: {r0(mustFly(sel))} still to go. You can fly part of it now (to get in range for an attack) and the rest before the round ends.</p>}
       {sel?.ship.map && !isShipDestroyed(sel.ship) && getMoveAllowance(sel.ship) <= 0 && <p className="text-[11px] text-amber-400">{sel.name} has no engine speed: put reactor points into an engine with a Max speed (Hull &amp; Reactor tab).</p>}

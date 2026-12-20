@@ -7,6 +7,8 @@ import { Dices } from 'lucide-react';
 import { useDiceRoll } from '../../context/DiceRollContext';
 import { useCombat, useMultiTargetPenalty } from '../../context/CombatContext';
 import OpponentCounter from './OpponentCounter';
+import { weaponLength } from '../../utils/engagement';
+import EngagementPicker, { useEngagementRange } from './EngagementPicker';
 import {
   getSwordProfDef, getSwordBonusTotals, getSwordBonusDice, getExtraOpponentsCounted, MAX_SWORD_PROF_LEVEL,
 } from '../../utils/swordData';
@@ -37,6 +39,9 @@ export default function SwordAttackRow({ weapon, prof, profDice, weaponMod, grip
   const total = Math.max(0, profDice + weaponMod + bonus - multiPenalty - injuryPenalty);
   const advLevels = flanked ? totals.flankedAdvantage : 0;
   const countedOpponents = getExtraOpponentsCounted(totals, opponents);
+  // engagement ranges (utils/engagement): outside the sword's ranges the attack has disadvantage
+  const wLen = weaponLength(weapon);
+  const range = useEngagementRange(wLen);
 
   return (
     <div className="space-y-1.5">
@@ -50,7 +55,7 @@ export default function SwordAttackRow({ weapon, prof, profDice, weaponMod, grip
           label={`${weapon.name} Attack (${prof.name})`}
           diceCount={total}
           size="sm"
-          inherentDisadvLvl={-advLevels}
+          inherentDisadvLvl={range.dis - advLevels}
         />
       </div>
       <div className="text-[11px] text-muted-foreground font-mono">
@@ -58,6 +63,7 @@ export default function SwordAttackRow({ weapon, prof, profDice, weaponMod, grip
       </div>
       <div className="flex items-center gap-3 flex-wrap">
         <OpponentCounter />
+        <EngagementPicker len={wLen} at={range.at} onChange={range.setAt} />
         {totals.flankedAdvantage > 0 && (
           <button onClick={() => setFlanked(f => !f)}
             className={`px-1.5 py-0.5 rounded-md border border-border text-[10px] font-semibold transition-colors ${flanked ? 'bg-primary text-primary-foreground' : 'bg-muted/50 text-muted-foreground hover:bg-muted'}`}>

@@ -295,6 +295,33 @@ export const getTurnAllowance = (pos: ShipMapPos | undefined) => Math.max(0, (po
 export const getWeaponRange = (m: ShipModule): number | null => { const r = getModuleOption(m, 'range'); return r > 0 ? r : null; };
 /** A weapon's firing arc in degrees (90 = straight ahead, 360 = any way). */
 export const getWeaponArc = (m: ShipModule) => Math.max(1, Math.min(360, getModuleOption(m, 'arc', DEFAULT_FIRING_ARC) || DEFAULT_FIRING_ARC));
+/** A new round on the space map: nothing flown or turned yet, no maneuvering roll, no target and nothing to return to. */
+export const resetMapForRound = (p: ShipMapPos): ShipMapPos => ({ x: p.x, y: p.y, facing: p.facing, moved: 0, turned: 0, maneuver: 0 });
+/** Link groups a weapon can be put in. */
+export const WEAPON_LINKS = ['A', 'B', 'C', 'D', 'E', 'F'];
+/** The ship's attacks (Amdrick 2026-12-19): linked weapons (the same link letter) fire together as one attack; a weapon that is not
+ * linked is an attack of its own. Each attack can be made once a round, at any target. */
+export interface WeaponGroup { key: string; label: string; weaponIds: string[] }
+export function getWeaponGroups(s: Ship): WeaponGroup[] {
+  const out: WeaponGroup[] = [];
+  for (const m of (s.modules ?? []).filter(x => x.category === 'weapon')) {
+    const key = m.link ? `link:${m.link}` : `w:${m.id}`;
+    const g = out.find(x => x.key === key);
+    if (g) { g.weaponIds.push(m.id); continue; }
+    out.push({ key, label: m.link ? `Linked ${m.link}` : m.name || 'Weapon', weaponIds: [m.id] });
+  }
+  return out.map(g => (g.key.startsWith('link:') ? { ...g, label: `${g.label}: ${g.weaponIds.map(id => s.modules.find(m => m.id === id)?.name || 'Weapon').join(' + ')}` } : g));
+}
+/** The weapon groups that have not fired yet this round. */
+export const getUnfiredGroups = (s: Ship) => getWeaponGroups(s).filter(g => !(s.map?.fired ?? []).includes(g.key));
+/** A ship round has three phases (Amdrick 2026-12-20): every ship makes its first move; once ALL ships on the space map have made
+ * theirs, they attack; after its attack (or passing) a ship finishes its move (it must still fly its full distance before New round).
+ * A ship with nothing left to fly, a wreck and a ship off the map count as moved. */
+export type ShipRoundPhase = 'move' | 'attack' | 'finish';
+export const hasMadeFirstMove = (s: Ship) => !s.map || isShipDestroyed(s) || !!s.map.firstMove || getMoveAllowance(s) - (s.map.moved ?? 0) < 1;
+export const getShipPhase = (s: Ship): ShipRoundPhase => (!hasMadeFirstMove(s) ? 'move' : s.map?.attacked ? 'finish' : 'attack');
+/** The ships on the map still making their first move (attacks wait for them). */
+export const shipsStillMoving = <T extends { name: string; ship: Ship }>(list: T[]) => list.filter(x => x.ship.map && !hasMadeFirstMove(x.ship));
 /** Straight-line distance between two ships on the map, rounded to whole units. */
 export const shipDistance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.round(Math.hypot(a.x - b.x, a.y - b.y));
 /** The direction from one point to another, in the same degrees as facing (0 = up, clockwise). */
@@ -583,9 +610,10 @@ export function withDefaultReactorPoints(s: Ship): Ship {
   return (s.modules ?? []).filter(m => RP_SYSTEM[m.category]).reduce((ship, m) => setModuleRp(ship, m.id, 1), s);
 }
 
-/** End the turn: shields are kept up by at least 1 reactor point in a shield generator (otherwise they go down), every point recharges
- * 15% of its generator's amount, and shields that are down need enough points in one turn to recharge the generators' full amount to
- * come back. Then the reactor points are reset for the new turn: 1 in each module (see withDefaultReactorPoints). */
+/** End the round (New round, the one action for a new turn and a new round): shields are kept up by at least 1 reactor point in a
+ * shield generator (otherwise they go down), every point recharges 15% of its generator's amount, and shields that are down need
+ * enough points in one round to recharge the generators' full amount to come back. The reactor points stay as they were set
+ * (Amdrick 2026-12-19: you pick your power use at the end of your turn, and it carries into the next round). */
 export function endTurn(s: Ship): { ship: Ship; note: string | null } {
   let shields = s.shields;
   let note: string | null = null;
@@ -601,7 +629,7 @@ export function endTurn(s: Ship): { ship: Ship; note: string | null } {
       setTo(now + recharge); note = `Shields recharged by ${Math.round(Math.min(recharge, max - now)).toLocaleString()}.`;
     }
   }
-  return { ship: withDefaultReactorPoints(clearModuleRp({ ...s, shields })), note };
+  return { ship: { ...s, shields }, note };
 }
 
 /** The NavComp module multiplies the dice the operator's vocation (Navcomp by default) adds to the Hyperdrive NavComp roll. The operator is

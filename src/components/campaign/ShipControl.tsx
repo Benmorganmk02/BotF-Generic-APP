@@ -9,7 +9,7 @@ import { usePersistedState } from '../../utils/usePersistedState';
 import { getShipSize } from '../../types/ship';
 import {
   getShieldsNow, getShieldMax, getShieldsMissing, getHullNow, getHullIntegrityMax, getStructureNow, getStructuralIntegrityMax,
-  getReactorPerTurn, getTotalAssigned, endTurn, describeShipHit,
+  getReactorPerTurn, getTotalAssigned, describeShipHit,
 } from '../../utils/shipData';
 import { ShipCombatTab } from '../ship/ShipCombatTab';
 import { ShipSkillsTab, ShipStatusTab } from '../ship/ShipTabs';
@@ -17,8 +17,8 @@ import ShipDefensePrompts from './ShipDefensePrompts';
 import DiceResultModal from '../dice/DiceResultModal';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
-import { ChevronDown, ChevronRight, ExternalLink, RotateCcw, Zap } from 'lucide-react';
-import { toast } from 'sonner';
+import { ChevronDown, ChevronRight, ExternalLink, Zap } from 'lucide-react';
+import NewRoundButton from '../ship/NewRoundButton';
 
 const fmt = (n: number) => Math.round(n).toLocaleString();
 
@@ -36,7 +36,7 @@ function Bar({ label, now, max, barClass, none }: { label: string; now: number; 
 }
 
 /** A campaign ship run from the campaign page, in the same style as the character controls: its shields, hull and
- * structure, the reactor and New turn, and tabs to attack (rolls included), roll its subsystems and move reactor points.
+ * structure, the reactor and New round, and tabs to attack (rolls included), roll its subsystems and move reactor points.
  * Changes save by themselves to the campaign copy (and the owner's own ship). Mount it with `key` = the ship's id. */
 export default function ShipControl({ api, row, campaignId, hitKey, onOpenSheet, onTargetChange, collapsed = false, onToggleCollapsed }: {
   api: CampaignShipsApi; row: LoadedCampaignShip; campaignId: string; hitKey: number;
@@ -50,7 +50,6 @@ export default function ShipControl({ api, row, campaignId, hitKey, onOpenSheet,
   const generated = getReactorPerTurn(ship), used = getTotalAssigned(ship);
   const noShields = getShieldsMissing(ship).length > 0;
   const statusLabel = status === 'saving' ? 'Saving...' : status === 'dirty' ? 'Unsaved' : status === 'error' ? 'Save failed, retrying' : 'Saved';
-  const newTurn = () => { const r = endTurn(ship); setShip(r.ship); toast(r.note ?? 'New turn: 1 reactor point in each module.'); };
 
   return (
     <ShipCampaignContext.Provider value={{ api, selfId: row.id, campaignId }}>
@@ -82,14 +81,12 @@ export default function ShipControl({ api, row, campaignId, hitKey, onOpenSheet,
         </div>
         {ship.lastHit && <p className="text-[11px] text-muted-foreground">Last hit: {describeShipHit(ship.lastHit)}</p>}
 
-        {/* the reactor this turn, and New turn (shields recharge, 1 point back in each module) */}
+        {/* the reactor this round, and New round (shields recharge; the reactor points stay as set) */}
         <div className="rounded-md border border-border bg-muted/20 px-3 py-1.5 flex items-center gap-x-3 gap-y-1 flex-wrap text-xs">
           <Zap className="h-3.5 w-3.5 text-amber-400 shrink-0" />
           <span className={used > generated ? 'text-destructive font-semibold' : 'text-foreground'}>{used} of {generated} reactor points assigned</span>
-          <span className="text-muted-foreground max-sm:hidden">Move them on the Reactor tab</span>
-          <Button size="sm" variant="outline" className="h-6 text-[11px] px-2 gap-1 ml-auto" onClick={newTurn} title="Shields recharge from the shield generator's points; each module starts the turn with 1 point">
-            <RotateCcw className="h-3 w-3" />New turn
-          </Button>
+          <span className="text-muted-foreground max-sm:hidden">Set next round's power on the Hull &amp; Reactor tab before you end your turn: it stays as set</span>
+          <NewRoundButton api={api} selfId={row.id} ship={ship} className="h-6 text-[11px] px-2 ml-auto" />
         </div>
 
         {/* "X is attacking this ship": its maneuvering roll is in the Ship combat history */}

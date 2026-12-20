@@ -1,6 +1,7 @@
 import { useChar } from '../../context/CharacterContext';
 import { useCombat } from '../../context/CombatContext';
 import { useBattleCombat } from '../../context/BattleCombatContext';
+import { engagementBetween, rangeDis, ENGAGEMENT_LABELS, WEAPON_LENGTH_LABELS } from '../../utils/engagement';
 import type { Advantage } from '../../context/DiceRollContext';
 import { getRoundsLeft } from '../../utils/gunData';
 import { attackOptions, targetsInReach, rollPool, newExchangeId, rangeDifficulty, DEFAULT_LOCATION, multiTargetPenalty, isSingleShot, singleShotRolls, singleShotPenalty, burstBullets, rollBurst, targetPenalty, shotTimeUsed, shotStaminaCost, fullAutoAttacks, fullAutoMaxTargets } from '../../utils/combat';
@@ -71,6 +72,13 @@ export function useAttackPlan(choice: AttackChoice) {
   const shots = chosen && singleShot && !volley ? singleShotRolls(chosen.dice, picked.length, chosen.freeTargets ?? 0, noPenalty) : [];
   const penalty = chosen && !perTarget ? multiTargetPenalty(engagedNow, chosen.freeTargets ?? 0, noPenalty) : 0;
   const dice = chosen ? Math.max(0, chosen.dice - penalty) : 0;
+  // engagement ranges (utils/engagement): a melee weapon outside its ranges attacks with disadvantage (one shared roll:
+  // the worst range among the targets counts)
+  const meTok = battle?.tokens.find(t => t.id === myId);
+  const len = chosen?.kind === 'melee' ? chosen.length : undefined;
+  const badRange = len && meTok ? picked.map(t => engagementBetween(meTok, t.token)).filter(r => rangeDis(len, r) > 0).sort((a, b) => rangeDis(len, b) - rangeDis(len, a))[0] ?? null : null;
+  const rangeLvl = badRange && len ? rangeDis(len, badRange) : 0;
+  const hilt = { disLvl: rangeLvl, note: badRange && len ? `${WEAPON_LENGTH_LABELS[len]} at ${ENGAGEMENT_LABELS[badRange]}: ${rangeLvl >= 2 ? 'double ' : ''}disadvantage` : '' };
   const gun = chosen?.gunId ? (c.firearms ?? []).find(g => g.id === chosen.gunId) : undefined;
   // a burst fires 3 bullets (fewer when the magazine is low, for a single burst), all at one target
   const bullets = gun && burst ? burstBullets(getRoundsLeft(gun)) : 0;
@@ -165,12 +173,13 @@ export function useAttackPlan(choice: AttackChoice) {
       return;
     }
     // one roll against every target; each target defends against it on its own
-    const r = rollPool(dice, adv);
-    const name = picked.length > 1 ? `${chosen.name} (${picked.length} targets${penalty ? `, -${penalty}` : ''})` : chosen.name;
+    const r = rollPool(dice, adv, { disLvl: hilt.disLvl });
+    const tags = [picked.length > 1 ? `${picked.length} targets${penalty ? `, -${penalty}` : ''}` : '', hilt.note].filter(Boolean).join('; ');
+    const name = tags ? `${chosen.name} (${tags})` : chosen.name;
     for (const t of picked) link.attack(make(t, name, dice, r));
   };
 
   return { c, myId, battle, onMap, options, chosen, typed, attackers, singleShot, burst, volley, perTarget, fullAuto, engaged, targets, fought, picked, target, outOfReach, pick,
-    engagedNow, shots, penalty, dice, gun, bullets, pullsFor, totalPulls, timeUsed, staminaCost, volleyPen, volleyDice,
+    engagedNow, shots, penalty, dice, hilt, gun, bullets, pullsFor, totalPulls, timeUsed, staminaCost, volleyPen, volleyDice,
     faBullets, faTwo, faAttacks, why, difficulty, roll };
 }

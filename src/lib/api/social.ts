@@ -585,7 +585,15 @@ export interface MapPing { id: string; x: number; y: number; senderId: string; n
 /** A declaration in the turn order, sent by the screen that runs the character (the GM saves it into the battle). */
 export interface DeclareMessage { charId: string; senderId: string; decl: Declaration }
 
-export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void, onEndTurn?: (m: { charId: string; senderId: string }) => void): { send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; sendEndTurn: (m: { charId: string; senderId: string }) => void; close: () => void } {
+/** A player is ready (or not) for the next round, for the round `key` (the GM's screen saves it into the battle). */
+export interface ReadyMessage { senderId: string; key: string; ready: boolean }
+
+export interface PingChannel {
+  send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void;
+  sendEndTurn: (m: { charId: string; senderId: string }) => void; sendReady: (m: ReadyMessage) => void; close: () => void;
+}
+
+export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void, onSpell?: (s: SpellCast) => void, onCombat?: (x: CombatExchange) => void, onDeclare?: (m: DeclareMessage) => void, onEndTurn?: (m: { charId: string; senderId: string }) => void, onReady?: (m: ReadyMessage) => void): PingChannel {
   const channel: RealtimeChannel = supabase
     .channel(`campaign-ping:${campaignId}`)
     .on('broadcast', { event: 'ping' }, (msg: { payload?: Partial<MapPing> }) => {
@@ -614,8 +622,14 @@ export function openPingChannel(campaignId: string, onPing: (p: MapPing) => void
       const p = msg?.payload;
       if (p && typeof p.charId === 'string') onEndTurn?.({ charId: p.charId, senderId: String(p.senderId ?? '') });
     })
+    // A player presses Ready for the next round (the GM's screen saves it)
+    .on('broadcast', { event: 'ready' }, (msg: { payload?: Partial<ReadyMessage> }) => {
+      const p = msg?.payload;
+      if (p && typeof p.key === 'string' && typeof p.senderId === 'string') onReady?.({ senderId: p.senderId, key: p.key, ready: !!p.ready });
+    })
     .subscribe();
   return {
+    sendReady: m => { void channel.send({ type: 'broadcast', event: 'ready', payload: m }); },
     send: p => { void channel.send({ type: 'broadcast', event: 'ping', payload: p }); },
     sendSpell: s => { void channel.send({ type: 'broadcast', event: 'spell', payload: s }); },
     sendCombat: x => { void channel.send({ type: 'broadcast', event: 'combat', payload: x }); },

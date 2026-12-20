@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../hooks/useAuth';
@@ -10,7 +10,7 @@ import {
   getBattle, saveBattle, subscribeToCampaign, moveMyBattleToken, resetMyBattleMovement, openPingChannel,
   setCampaignAeontide,
 } from '../lib/api/social';
-import type { MapPing, DeclareMessage } from '../lib/api/social';
+import type { MapPing, DeclareMessage, PingChannel, ReadyMessage } from '../lib/api/social';
 import type { GetCampaignCharactersOutputType, GetFriendRequestsOutputType, VisibleCampaignCharacter } from '../lib/api/social';
 import { VISIBILITY_LEVELS, visibilityLabel } from '../utils/visibility';
 import type { CharacterVisibility } from '../utils/visibility';
@@ -20,8 +20,11 @@ import CreateCharacterDialog from '../components/CreateCharacterDialog';
 import { getWorld, getEra, eraLabel } from '../data/worlds';
 import NpcControl from '../components/campaign/NpcControl';
 import BattlePanel from '../components/campaign/BattlePanel';
+import CardSlot from '../components/campaign/CardSlot';
+import ReadyBar from '../components/campaign/ReadyBar';
 import TurnOrder, { TurnPanel, turnStepOf } from '../components/campaign/TurnOrder';
-import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep, setDown } from '../utils/turnOrder';
+import { actSignal, roundSignal, declare, meleeAttackersOf, nextStep, newRound, setDown } from '../utils/turnOrder';
+import { roundReadyKey, playersToReady, notReady, setReady, readyIds } from '../utils/roundReady';
 import type { Declaration, Initiative } from '../utils/turnOrder';
 import { getSkillTotalDice } from '../utils/mechanics';
 import { newBattle, addToken, moveToken, limitMove, resetMovement, mergeRemotePositions, upsertStroke, upsertEffect, tokenName, WALK_SPEED, movementLeft, setShield, addShield, clearShields, TOKEN_SIZE } from '../utils/battle';
@@ -58,13 +61,14 @@ import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, A
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
-import { Swords, Copy, ArrowLeft, Crown, UserPlus, Sword, Trash2, Edit, Eye, Plus, UserCheck, Mail, Map as MapIcon } from 'lucide-react';
+import { Swords, Copy, ArrowLeft, Crown, UserPlus, Sword, Trash2, Edit, Eye, Plus, UserCheck, Mail, Map as MapIcon, Users as UsersIcon, Rocket, LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 import { useHoldReload } from '@/utils/appUpdate';
 import CampaignShips from '../components/campaign/CampaignShips';
 import ShipDefensePrompts from '../components/campaign/ShipDefensePrompts';
 import { useCampaignShips } from '../hooks/useCampaignShips';
 
+type CampaignTab = 'combat' | 'characters' | 'ships';
 type CampaignChar = GetCampaignCharactersOutputType['characters'][0];
 type Friend = GetFriendRequestsOutputType['friends'][0];
 type MyChar = GetCharactersOutputType['characters'][0];
@@ -583,6 +587,24 @@ export default function CampaignPage() {
   const [dupTarget, setDupTarget] = useState<CampaignChar | null>(null);
   // The shared battle map. The GM writes it, a player moves only their own token, and everyone gets changes live.
   const [battle, setBattleState] = useState<BattleState | null>(null);
+  // The page's tabs: Combat (the map, turn order and controls), Characters, Ships (kept on this device)
+  const [tab, setTab] = usePersistedState<CampaignTab>(`botv_campaign_tab:${campaignId}`, 'characters', 365 * 24 * 60 * 60 * 1000);
+  // when the map opens (or the page opens while it is open) everyone is taken to the Combat tab, once
+  const mapWasOpen = useRef(false);
+  useEffect(() => {
+    const open = !!battle?.active;
+    if (open && !mapWasOpen.current) setTab('combat');
+    mapWasOpen.current = open;
+  }, [battle?.active]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ... and when the GM opens the space map, to the Ships tab
+  const spaceWasOpen = useRef(false);
+  useEffect(() => {
+    const open = !!battle?.space;
+    if (open && !spaceWasOpen.current) setTab('ships');
+    spaceWasOpen.current = open;
+  }, [battle?.space]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the character cards sit in the Combat tab while the battle map is open, in Characters otherwise
+  const cardsTab: CampaignTab = battle?.active ? 'combat' : 'characters';
   // Map combat is running: never reload by itself to update (the update banner shows instead)
   useHoldReload(!!battle?.active && battle.combat !== false, 'map combat');
   const battleSave = useRef<{ timer?: number; latest?: BattleState | null }>({});
@@ -592,7 +614,7 @@ export default function CampaignPage() {
   const lastWrite = useRef(0);
   // Pings on the map: shown for a few seconds, never saved
   const [pings, setPings] = useState<MapPing[]>([]);
-  const pingChannel = useRef<{ send: (p: MapPing) => void; sendSpell: (s: SpellCast) => void; sendCombat: (x: CombatExchange) => void; sendDeclare: (m: DeclareMessage) => void; sendEndTurn: (m: { charId: string; senderId: string }) => void; close: () => void } | null>(null);
+  const pingChannel = useRef<PingChannel | null>(null);
   // Combat on the map: the attacks going on (shared live, never saved), the character cards open on this screen (their
   // sheets defend and take hits), and the attack being aimed here
   const [exchanges, setExchanges] = useState<CombatExchange[]>([]);
@@ -732,13 +754,15 @@ export default function CampaignPage() {
   const onRemoteDeclare = useRef<(m: DeclareMessage) => void>(() => {});
   const onDeclareMsg = useCallback((m: DeclareMessage) => onRemoteDeclare.current(m), []);
   const onRemoteEndTurn = useRef<(m: { charId: string; senderId: string }) => void>(() => {});
+  const onRemoteReady = useRef<(m: ReadyMessage) => void>(() => {});
+  const onReadyMsg = useCallback((m: ReadyMessage) => onRemoteReady.current(m), []);
   const onEndTurnMsg = useCallback((m: { charId: string; senderId: string }) => onRemoteEndTurn.current(m), []);
   useEffect(() => {
     if (!campaignId || !data) return;
-    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg);
+    const channel = openPingChannel(campaignId, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg, onReadyMsg);
     pingChannel.current = channel;
     return () => { channel.close(); pingChannel.current = null; };
-  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg]);
+  }, [campaignId, !!data, showPing, onRemoteSpell, onCombatMsg, onDeclareMsg, onEndTurnMsg, onReadyMsg]);
 
   // Live, like the duels, for the GM and the players: the campaign row is pushed over Realtime, so combat starting and
   // every token move shows up as it happens. A slow refresh stays as a safety net if the connection drops. While this
@@ -1040,6 +1064,14 @@ export default function CampaignPage() {
     }
     return undefined;
   };
+  /** One Acrobatics (or Intuition) roll each against shots per round: the first ranged defense this character rolled (or
+   * typed in) this round, which every later shot at it this round uses instead of a new roll. */
+  const rangedRollOf = (id: string): CombatExchange['defense'] => {
+    const k = roundKey();
+    if (!k) return undefined;
+    return exRef.current.filter(x => x.rk === k && x.kind === 'ranged' && x.targetId === id && x.defense && x.defense.by !== 'none')
+      .sort((a, b) => a.at - b.at)[0]?.defense;
+  };
   const startAttack = (ex0: CombatExchange) => {
     if (tokenOf(ex0.attackerId)?.down) { toast.error(`${charName(ex0.attackerId)} is down`, { description: 'At 0 health it is out of active play.' }); return; }
     // an attacker that already made its melee roll this round uses it again
@@ -1057,6 +1089,14 @@ export default function CampaignPage() {
     if (theirs) {
       settleDefense(sent, { ...theirs, name: `${theirs.name}: this round's melee roll`, by: 'roll' }, true);
       toast.info(`${charName(sent.targetId)} defends with this round's melee roll`, { description: `${theirs.successes} successes against ${sent.attack.successes} (one melee roll each).` });
+      return;
+    }
+    // a target that already rolled against a shot this round uses that roll for every shot (one roll covers them all)
+    const dodge = sent.kind === 'ranged' ? rangedRollOf(sent.targetId) : undefined;
+    if (dodge) {
+      const base = dodge.name.replace(/: this round's roll$/, '');
+      settleDefense(sent, { ...dodge, name: `${base}: this round's roll` }, false);
+      if (!(sent.burst && sent.burst.bullet > 1)) toast.info(`${charName(sent.targetId)} defends with this round's ${base} roll`, { description: `${dodge.successes} successes (one roll covers every shot this round).` });
       return;
     }
     if (runsTarget(sent) && !(sent.burst && sent.burst.bullet > 1)) toast.warning(`${charName(sent.attackerId)} attacks ${charName(sent.targetId)}`, { description: 'Roll a defense under the map.', duration: 8000 });
@@ -1112,11 +1152,12 @@ export default function CampaignPage() {
       }
     }
     upsertExchange(done, true);
-    // a burst: the target's one defense roll counts against every bullet of it aimed at the target
-    // (a Shield spell's points are used up bullet by bullet, counted here so no point is spent twice)
-    if (ex.burst) {
+    // a burst: the target's one defense roll counts against every bullet of it aimed at the target; and a shot: one
+    // Acrobatics (or Intuition) roll covers every shot at the target that is waiting, not one roll per shot
+    // (a Shield spell's points are used up shot by shot, counted here so no point is spent twice)
+    if (ex.burst || ex.kind === 'ranged') {
       let shieldLeft = Math.max(0, shieldBefore - (done.shield?.used ?? 0));
-      for (const other of exRef.current.filter(e => e.burst?.id === ex.burst!.id && e.id !== ex.id && e.targetId === ex.targetId && e.stage === 'defend')) {
+      for (const other of exRef.current.filter(e => e.id !== ex.id && e.targetId === ex.targetId && e.stage === 'defend' && (ex.burst && e.burst?.id === ex.burst.id || ex.kind === 'ranged' && e.kind === 'ranged'))) {
         const res = upsertExchange(resolveDefense(other, defense, armorAt(sheetOf(other.targetId), other.location), shieldLeft), true);
         shieldLeft = Math.max(0, shieldLeft - (res.shield?.used ?? 0));
       }
@@ -1166,6 +1207,40 @@ export default function CampaignPage() {
     const row = dataRef.current?.characters.find(c => c.id === m.charId);
     if (!row || row.playerId !== m.senderId) return;
     updateBattle(nextStep(cur));
+  };
+  // Ready for the next round: each player presses Ready (their screen shows it at once, the GM's screen saves it).
+  // The next round, with a new turn for everybody, only starts once every player is ready (the GM can start it anyway).
+  const pressReady = (ready: boolean) => {
+    const cur = battleRef.current;
+    const key = roundReadyKey(cur);
+    if (!cur || !key) return;
+    if (amGM()) { updateBattle(setReady(cur, meId, ready)); return; }
+    applyBattle(prev => (prev ? setReady(prev, meId, ready) : prev));
+    lastWrite.current = Date.now();
+    pingChannel.current?.sendReady({ senderId: meId, key, ready });
+  };
+  onRemoteReady.current = m => {
+    const cur = battleRef.current;
+    if (!amGM() || !cur || m.key !== roundReadyKey(cur)) return;
+    // only a player with a character on the map
+    if (!playersToReady(cur).some(p => p.id === m.senderId)) return;
+    updateBattle(setReady(cur, m.senderId, m.ready));
+  };
+  /** The GM's Next round (the map's button, or the turn order's): a new round and a new turn for everybody, once every
+   * player is ready. Otherwise it says who is not, with a button to start it anyway. */
+  const nextRound = (force = false) => {
+    const cur = battleRef.current;
+    if (!cur || !amGM()) return;
+    const waiting = notReady(cur, meId);
+    if (waiting.length && !force) {
+      toast.warning(`Not everyone is ready: ${waiting.map(p => p.names.join(' & ')).join(', ')}`, {
+        id: 'not-ready', description: 'Each player presses Ready under the map when they are done with this round.', duration: 10000,
+        action: { label: 'Next round anyway', onClick: () => nextRound(true) },
+      });
+      return;
+    }
+    toast.dismiss('not-ready');
+    updateBattle(cur.turns?.phase === 'move' ? nextStep(cur) : newRound(cur));
   };
   // Squads: the leader's attack goes to the other members; once they have all answered, one note says how it went
   const squadAttack = (o: Omit<SquadOrder, 'id'>) => {
@@ -1246,20 +1321,31 @@ export default function CampaignPage() {
   // The map and the combat are separate: the GM opens the map (everyone sees it and moves freely), starts a combat on it
   // (the 10 m walking speed applies), ends the combat (the map stays open), and exits the map to close it for everyone.
   const openedBattle = (combat: boolean): BattleState => {
-    // keep the tokens from last time, or begin with every player's character
-    let next: BattleState = battle ? { ...battle, active: true, combat } : newBattle(combat);
-    if (!battle) {
+    // keep the tokens from last time, or begin with every player's character (a battle saved only to open the space map
+    // has no start time: it starts fresh, keeping the space map open)
+    const fresh = !battle?.startedAt;
+    let next: BattleState = fresh ? { ...newBattle(combat), space: battle?.space } : { ...battle!, active: true, combat };
+    if (fresh) {
       for (const c of data?.characters ?? []) {
         if (c.characterType !== 'gm' && !c.isNpc && !c.isUnassigned) next = addToken(next, { id: c.id, name: c.name, kind: 'pc', owner: c.playerId || undefined });
       }
     }
     return next;
   };
-  const openMap = () => { updateBattle(openedBattle(false)); toast.success('Map opened. Add NPCs from the Map panel.'); };
+  // The battle map opens from the Combat tab (header buttons), the space map from the Ships tab: each on its own
+  const openMap = () => { updateBattle(openedBattle(false)); setTab('combat'); toast.success('Map opened. Add NPCs from the Map panel.'); };
   const startCombat = () => {
-    const next = { ...openedBattle(true), turns: undefined, round: undefined, startedAt: new Date().toISOString() };
+    const next = { ...openedBattle(true), turns: undefined, round: undefined, ready: undefined, startedAt: new Date().toISOString() };
     updateBattle(clearShields(resetMovement(next))); // a fresh 10 m for everyone
+    setTab('combat');
     toast.success('Combat started. Add NPCs to the map, then roll initiative in Turn order.');
+  };
+  /** The GM opens or closes the space map (Ships tab). It is kept in the campaign's battle row, so everyone sees it. */
+  const setSpaceOpen = (open: boolean) => {
+    const base: BattleState = battle ?? { active: false, combat: false, cols: newBattle().cols, rows: newBattle().rows, tokens: [] };
+    updateBattle({ ...base, space: open || undefined });
+    if (open) setTab('ships');
+    toast.info(open ? 'Space map opened for everyone.' : 'Space map closed. Ships keep their places for next time.');
   };
   const endCombat = () => {
     if (!battle) return;
@@ -1295,7 +1381,8 @@ export default function CampaignPage() {
     const b = battle;
     if (!b?.turns || b.turns.phase !== 'move' || b.combat === false || !data?.campaign.isGM) return;
     const inOrder = b.tokens.filter(t => b.turns!.init[t.id] && !t.down);
-    if (inOrder.length && inOrder.every(t => movementLeft(t) === 0)) updateBattle(nextStep(b));
+    // ... and every player is ready (the Ready button under the map)
+    if (inOrder.length && inOrder.every(t => movementLeft(t) === 0) && !notReady(b, user?.id).length) updateBattle(nextStep(b));
   }, [battle]); // eslint-disable-line react-hooks/exhaustive-deps
   const firstRound = useRef(turnRound);
   useEffect(() => {
@@ -1341,12 +1428,14 @@ export default function CampaignPage() {
       if (aimingRef.current && aimingRef.current.casterId !== id) { aimingRef.current = null; setAimingState(null); }
     }
     setActiveCharId(id);
+    if (scroll) setTab(cardsTab);
     if (scroll) requestAnimationFrame(() => (cardHost.parentElement ?? activePanel.current)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   turnFocus.current = id => {
     const c = controllable.find(k => k.id === id);
     if (!c) return;
     selectActive(id);
+    setTab('combat');
     const phase = battle?.turns?.phase;
     if (!isGM) toast.info(phase === 'declare' ? `${c.name}: declare what you will do` : `${c.name}: your turn to act`, { id: 'turn-step', duration: 8000 });
   };
@@ -1395,6 +1484,7 @@ export default function CampaignPage() {
     // only when the shown character is not the one acting (the GM running the attacker keeps its controls)
     if (!first || activeChar?.id === battle?.turns?.currentId) return;
     selectActive(first.id);
+    setTab('combat');
     toast.warning(`${first.name} is targeted by ${threatsTo(first.id).join(', ')}`, { id: `threat-${first.id}`, description: 'Its controls are open in the turn order: react now if you want to (Reactions at the top of its card).', duration: 8000 });
   };
   // planned moves on the map: this screen's own plans, and every declared move this round
@@ -1470,6 +1560,33 @@ export default function CampaignPage() {
   };
   // a tap on a token adds it to the attack's targets, or takes it off again
   const pickTarget = (id: string) => battle?.tokens.find(k => k.id === id)?.down ? undefined : setTargeting(t => (t && t.attackerId !== id ? { ...t, targetIds: t.targetIds.includes(id) ? t.targetIds.filter(k => k !== id) : [...t.targetIds, id] } : t));
+
+  // Without a turn order: one set of controls (health, stamina, mana, turns, attacks) for the character picked
+  // here. The GM picks among the NPCs, a player among their own characters.
+  const controlsPanel = controllable.length > 0 && !turnsRun ? (
+
+          <div className="space-y-2 scroll-mt-2" ref={activePanel}>
+            <div className="flex items-center gap-2">
+              {isGM ? <Crown className="h-4 w-4 text-amber-400 shrink-0" /> : <UserCheck className="h-4 w-4 text-primary shrink-0" />}
+              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">{isGM ? 'NPC controls' : 'Your character'}</h2>
+              <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
+              <div className="flex-1 h-px bg-border" />
+            </div>
+            <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
+            {controlChips.length > 1 && (
+              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={isGM ? 'Choose the NPC to control' : 'Choose your character'}>
+                {controlChips.map(c => (
+                  <Button key={c.id} size="sm" variant={c.id === shownChip ? 'default' : 'outline'} aria-pressed={c.id === shownChip}
+                    className={`h-7 text-xs max-w-[12rem] ${isGM && c.id === shownChip ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => selectActive(c.id)}>
+                    <span className="truncate">{c.name}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+            {squadBar}
+            <CardSlot host={cardHost} />
+          </div>
+  ) : null;
 
   return (
     <div className="min-h-screen bg-background">
@@ -1550,56 +1667,27 @@ export default function CampaignPage() {
         </div>
       )}
 
-      {/* Roster */}
+      {/* The page's tabs: Combat (the map, turn order and controls), Characters, Ships */}
+      <div className="border-b border-border px-4 sticky top-0 z-20 bg-background/95 backdrop-blur">
+        <div className="max-w-4xl mx-auto flex items-center gap-1" role="tablist" aria-label="Campaign sections">
+          {([
+            ['combat', 'Combat', Swords, battle?.active ? (battle.combat !== false ? 'Combat running' : 'Map open') : null],
+            ['characters', 'Characters', UsersIcon, data?.characters.length ? String(data.characters.length) : null],
+            ['ships', 'Ships', Rocket, battle?.space ? 'Map open' : shipsApi.ships.length ? String(shipsApi.ships.length) : null],
+          ] as const).map(([id, label, Icon, note]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+              className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px touch:min-h-11 max-sm:px-1.5 max-sm:gap-1 max-sm:flex-1 max-sm:justify-center ${tab === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+              <Icon className="h-4 w-4 shrink-0" />{label}
+              {note && <span className={`text-[10px] rounded-full px-1.5 py-0.5 leading-none ${(id === 'combat' && battle?.active) || (id === 'ships' && battle?.space) ? 'bg-red-500/20 text-red-400 max-sm:hidden' : 'bg-muted text-muted-foreground'}`}>{note}</span>}
+              {(id === 'combat' ? battle?.active : id === 'ships' && battle?.space) && <span aria-hidden className="sm:hidden h-2 w-2 rounded-full bg-red-500" />}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <BattleSpellProvider value={spellLink}>
       <BattleCombatProvider value={combatLink}>
       <div className="max-w-4xl mx-auto p-4 max-sm:pb-10 space-y-4">
-        {/* "A ship is attacking your ship": a warning at the top (the roll is in the Ship combat history) */}
-        <ShipDefensePrompts api={shipsApi} note />
-        {battle?.active && (
-          <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={dropToken} plans={mapPlans} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
-            spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote}
-            targeting={mapTargeting} onPickTarget={pickTarget} attackLines={attackLines} combatNote={combatNote}
-            below={<CombatLog exchanges={shownExchanges} nameOf={nameOf} defenseFor={defenseFor} canOverride={e => e.senderId === meId || isGM} canDamage={e => e.senderId === meId || isGM}
-              applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
-        )}
-
-        {/* The turn order of the running combat: declare lowest first, act highest first. While it runs, every
-            character's controls live in it (on its step they open by themselves; at other times, for reactions). */}
-        {battle?.active && battle.combat !== false && (
-          <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
-            planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn}
-            controls={turnsRun ? controlChips : undefined} shownId={shownChip} onShow={id => selectActive(id)}
-            card={turnsRun ? <>{squadBar}<CardSlot host={cardHost} /></> : undefined} threats={threatened.map(c => ({ id: c.id, name: c.name, by: threatsTo(c.id) }))} />
-        )}
-
-        {/* Without a turn order: one set of controls (health, stamina, mana, turns, attacks) for the character picked
-            here. The GM picks among the NPCs, a player among their own characters. */}
-        {controllable.length > 0 && !turnsRun && (
-          <div className="space-y-2 scroll-mt-2" ref={activePanel}>
-            <div className="flex items-center gap-2">
-              {isGM ? <Crown className="h-4 w-4 text-amber-400 shrink-0" /> : <UserCheck className="h-4 w-4 text-primary shrink-0" />}
-              <h2 className="text-sm font-semibold text-foreground whitespace-nowrap">{isGM ? 'NPC controls' : 'Your character'}</h2>
-              <span className="text-xs text-muted-foreground max-sm:hidden">Changes save by themselves</span>
-              <div className="flex-1 h-px bg-border" />
-            </div>
-            <p className="sm:hidden text-[11px] text-muted-foreground -mt-1">Changes save by themselves</p>
-            {controlChips.length > 1 && (
-              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={isGM ? 'Choose the NPC to control' : 'Choose your character'}>
-                {controlChips.map(c => (
-                  <Button key={c.id} size="sm" variant={c.id === shownChip ? 'default' : 'outline'} aria-pressed={c.id === shownChip}
-                    className={`h-7 text-xs max-w-[12rem] ${isGM && c.id === shownChip ? 'bg-amber-500 hover:bg-amber-500/90 text-black' : ''}`} onClick={() => selectActive(c.id)}>
-                    <span className="truncate">{c.name}</span>
-                  </Button>
-                ))}
-              </div>
-            )}
-            {squadBar}
-            <CardSlot host={cardHost} />
-          </div>
-        )}
-        {/* Every controllable character's card stays loaded (one place in the page, moved between the turn order and the
-            panel above without starting over), so it keeps saving and still takes hits on the map; only the shown one is visible */}
         {createPortal(<>
           {controllable.map(c => (
             <NpcControl key={c.id} npc={c} hidden={c.id !== activeChar?.id} turnSignal={actSignal(battle, c.id)} roundSignal={roundSignal(battle, c.id)} endSignal={battle && battle.combat === false && battle.startedAt ? battle.startedAt : undefined} accent={isGM ? 'npc' : 'player'} onTurnStart={() => resetTokenMovement(c.id)}
@@ -1611,66 +1699,116 @@ export default function CampaignPage() {
           ))}
         </>, cardHost)}
 
-        {!data?.characters.length ? (
-          <div className="text-center py-20 space-y-3 text-muted-foreground">
-            <Sword className="h-12 w-12 mx-auto opacity-40" />
-            {isGM && <p>No characters yet. Add your own, add a friend's, or create one!</p>}
-            {!isGM && isInvitedMember && <p>You've been invited! Create a character or add one of yours to get started.</p>}
-            {!isGM && !isInvitedMember && <p>No characters in this campaign yet.</p>}
-            {isGM && (
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                <Button variant="outline" onClick={() => setAddMyCharOpen(true)}><Plus className="h-4 w-4 mr-1" />Add My Character</Button>
-                <Button onClick={() => setAddOpen(true)}><UserPlus className="h-4 w-4 mr-1" />Add Character</Button>
-              </div>
-            )}
-            {!isGM && isInvitedMember && (
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                <Button onClick={() => setCreateOpen(true)}><Sword className="h-4 w-4 mr-1" />Create Character</Button>
-                <Button variant="outline" onClick={() => setAddMyCharOpen(true)}><Plus className="h-4 w-4 mr-1" />Add My Character</Button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {data.characters.map(char => (
-              <CharacterCard
-                key={char.id}
-                char={char}
-                isGM={isGM}
-                onOpen={() => char.canEdit && navigate(`/campaign/${campaignId}/character/${char.id}`)}
-                onRemove={() => setRemoveTarget(char)}
-                onAssign={() => setAssignTarget(char)}
-                onVisibility={v => handleVisibility(char, v)}
-                onNpc={v => handleNpc(char, v)}
-                onDuplicate={() => setDupTarget(char)}
-                isActive={activeChar?.id === char.id}
-                onMakeActive={controllable.some(c => c.id === char.id) ? () => selectActive(char.id, true) : undefined}
-              />
-            ))}
-          </div>
-        )}
+        {/* "A ship is attacking your ship": a warning at the top (the roll is in the Ship combat history) */}
+        <ShipDefensePrompts api={shipsApi} note />
 
-        {/* Ships in this campaign, for ship-vs-ship combat */}
-        {campaignId && (
-          <CampaignShips api={shipsApi} campaignId={campaignId} onOpen={id => navigate(`/campaign/${campaignId}/ship/${id}`)} addOpen={addShipOpen} setAddOpen={setAddShipOpen} />
-        )}
-        {/* Characters other people made visible to you */}
-        {!isGM && (party.length > 0 || partyError) && (
-          <div className="space-y-2 pt-2">
-            <div className="flex items-center gap-2">
-              <Eye className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-sm font-semibold text-foreground">Visible to you</h2>
-              <div className="flex-1 h-px bg-border" />
+        {/* ── Combat tab ── (every tab stays loaded, only hidden, so cards keep saving and taking hits) */}
+        <div className="space-y-4" role="tabpanel" hidden={tab !== 'combat'}>
+          {!battle?.active && (
+            <div className="text-center py-14 space-y-3 text-muted-foreground">
+              <Swords className="h-10 w-10 mx-auto opacity-40" />
+              {isGM ? (
+                <>
+                  <p>No map open. Open the battle map, or start combat on it. (The space map opens from the Ships tab.)</p>
+                  <div className="flex items-center justify-center gap-2 flex-wrap">
+                    <Button variant="outline" onClick={openMap}><MapIcon className="h-4 w-4 mr-1" />Open Map</Button>
+                    <Button onClick={startCombat}><Swords className="h-4 w-4 mr-1" />Start Combat</Button>
+                  </div>
+                </>
+              ) : <p>No combat right now. The map opens here when the GM starts combat.</p>}
             </div>
-            {partyError ? (
-              <p className="text-xs text-muted-foreground">{partyError}</p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                {party.map(p => <PartyCard key={p.id} char={p} onOpen={() => navigate(`/campaign/${campaignId}/view/${p.id}`)} />)}
+          )}
+
+          {battle?.active && (
+            <BattlePanel battle={battle} characters={data?.characters ?? []} isGM={isGM} viewerId={user?.id ?? ''} onChange={updateBattle} onMoveToken={dropToken} plans={mapPlans} onEnd={endCombat} onExit={exitMap} pings={pings} onPing={sendPing} onDrawStroke={drawStroke} onEffect={placeEffect} onEdit={editMap}
+              spells={spellDraws} onAim={setAim} onHop={dropHop} spellNote={spellNote}
+              targeting={mapTargeting} onPickTarget={pickTarget} attackLines={attackLines} combatNote={combatNote}
+              onNextRound={() => nextRound()}
+              readyBar={<ReadyBar players={playersToReady(battle, isGM ? meId : undefined).map(p => ({ ...p, ready: readyIds(battle).includes(p.id) }))} meId={meId} isGM={isGM} onReady={pressReady} />}
+              below={<CombatLog exchanges={shownExchanges} nameOf={nameOf} defenseFor={defenseFor} canOverride={e => e.senderId === meId || isGM} canDamage={e => e.senderId === meId || isGM}
+                applierName={applierName} onDefend={defend} onTyped={typedDefense} onDamage={rollDamageFor} onDismiss={dismissExchange} onClear={clearExchanges} />} />
+          )}
+
+          {/* The turn order of the running combat: declare lowest first, act highest first. While it runs, every
+              character's controls live in it (on its step they open by themselves; at other times, for reactions). */}
+          {battle?.active && battle.combat !== false && (
+            <TurnOrder battle={battle} isGM={isGM} mine={mineIds} nameOf={nameOf} onChange={updateBattle} rollFor={rollInitiative} onDeclare={sendDeclaration} attacksFor={attacksFor}
+              planned={planned} onClearPlan={id => setPlanned(m => { const n = { ...m }; delete n[id]; return n; })} onMoveNow={(id, x, y) => moveToken_(id, x, y)} onEndTurn={endTurn}
+              controls={turnsRun ? controlChips : undefined} shownId={shownChip} onShow={id => selectActive(id)} onNextRound={() => nextRound()}
+              card={turnsRun ? <>{squadBar}<CardSlot host={cardHost} /></> : undefined} threats={threatened.map(c => ({ id: c.id, name: c.name, by: threatsTo(c.id) }))} />
+          )}
+
+          {cardsTab === 'combat' && controlsPanel}
+        </div>
+
+        {/* ── Characters tab ── */}
+        <div className="space-y-4" role="tabpanel" hidden={tab !== 'characters'}>
+          {cardsTab === 'characters' && controlsPanel}
+          {!data?.characters.length ? (
+            <div className="text-center py-20 space-y-3 text-muted-foreground">
+              <Sword className="h-12 w-12 mx-auto opacity-40" />
+              {isGM && <p>No characters yet. Add your own, add a friend's, or create one!</p>}
+              {!isGM && isInvitedMember && <p>You've been invited! Create a character or add one of yours to get started.</p>}
+              {!isGM && !isInvitedMember && <p>No characters in this campaign yet.</p>}
+              {isGM && (
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <Button variant="outline" onClick={() => setAddMyCharOpen(true)}><Plus className="h-4 w-4 mr-1" />Add My Character</Button>
+                  <Button onClick={() => setAddOpen(true)}><UserPlus className="h-4 w-4 mr-1" />Add Character</Button>
+                </div>
+              )}
+              {!isGM && isInvitedMember && (
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <Button onClick={() => setCreateOpen(true)}><Sword className="h-4 w-4 mr-1" />Create Character</Button>
+                  <Button variant="outline" onClick={() => setAddMyCharOpen(true)}><Plus className="h-4 w-4 mr-1" />Add My Character</Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {data.characters.map(char => (
+                <CharacterCard
+                  key={char.id}
+                  char={char}
+                  isGM={isGM}
+                  onOpen={() => char.canEdit && navigate(`/campaign/${campaignId}/character/${char.id}`)}
+                  onRemove={() => setRemoveTarget(char)}
+                  onAssign={() => setAssignTarget(char)}
+                  onVisibility={v => handleVisibility(char, v)}
+                  onNpc={v => handleNpc(char, v)}
+                  onDuplicate={() => setDupTarget(char)}
+                  isActive={activeChar?.id === char.id}
+                  onMakeActive={controllable.some(c => c.id === char.id) ? () => selectActive(char.id, true) : undefined}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Characters other people made visible to you */}
+          {!isGM && (party.length > 0 || partyError) && (
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center gap-2">
+                <Eye className="h-4 w-4 text-muted-foreground" />
+                <h2 className="text-sm font-semibold text-foreground">Visible to you</h2>
+                <div className="flex-1 h-px bg-border" />
               </div>
-            )}
-          </div>
-        )}
+              {partyError ? (
+                <p className="text-xs text-muted-foreground">{partyError}</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  {party.map(p => <PartyCard key={p.id} char={p} onOpen={() => navigate(`/campaign/${campaignId}/view/${p.id}`)} />)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ── Ships tab ── */}
+        <div className="space-y-4" role="tabpanel" hidden={tab !== 'ships'}>
+          {campaignId && (
+            <CampaignShips api={shipsApi} campaignId={campaignId} onOpen={id => navigate(`/campaign/${campaignId}/ship/${id}`)} addOpen={addShipOpen} setAddOpen={setAddShipOpen}
+              showMap={!!battle?.space} onOpenMap={isGM ? () => setSpaceOpen(true) : undefined} onCloseMap={isGM ? () => setSpaceOpen(false) : undefined} onReveal={() => setTab('ships')} />
+          )}
+        </div>
       </div>
       </BattleCombatProvider>
       </BattleSpellProvider>
@@ -1863,8 +2001,4 @@ function PartyCard({ char, onOpen }: { char: VisibleCampaignCharacter; onOpen: (
 }
 
 /** Where the character cards show: it holds the shared card element while it is on the page. */
-function CardSlot({ host }: { host: HTMLElement }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { const el = ref.current; if (el && host.parentNode !== el) el.appendChild(host); });
-  return <div ref={ref} className="space-y-2" />;
-}
+

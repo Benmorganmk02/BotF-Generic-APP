@@ -50,7 +50,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
   const targetIds = targeting?.targetIds ?? [];
   const plan = useAttackPlan({ key, adv, targeted, loc, typedDiff, targetIds, pulls, faWant, faSecond, noPenalty, opponents, locked });
   const { c, myId, battle, onMap, options, chosen, typed, attackers, singleShot, burst, volley, perTarget, fullAuto, engaged, targets, fought, picked, target, pick,
-    engagedNow, shots, penalty, dice, gun, bullets, pullsFor, totalPulls, timeUsed, staminaCost, volleyPen, volleyDice,
+    engagedNow, shots, penalty, dice, hilt, gun, bullets, pullsFor, totalPulls, timeUsed, staminaCost, volleyPen, volleyDice,
     faBullets, faTwo, faAttacks, why, difficulty } = plan;
   void bullets;
   const squadMates = onMap ? followersOf(battle, myId) : [];
@@ -139,6 +139,7 @@ export default function NpcAttack({ onOpenMagic, locked }: {
           {attackers.length > 0 && (
             <p className="text-[11px] text-amber-400">Attacked in melee by {attackers.map(id => link.nameOf(id)).join(', ')}: they count as targets for the multi-target rule, but your attack only hits who you pick.</p>
           )}
+          {hilt.note && <p className="text-[11px] text-amber-400">{hilt.note}</p>}
           {engagedNow > 1 && (
             <div className="flex items-center gap-2 flex-wrap text-[11px]">
               <span className={penalty || burst || (singleShot && !noPenalty) ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}>{targetsNote(chosen, engagedNow, noPenalty)}</span>

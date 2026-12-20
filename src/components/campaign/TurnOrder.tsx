@@ -12,7 +12,7 @@ import { ChevronLeft, ChevronRight, Dices, ListOrdered, Megaphone, X } from 'luc
 
 /** The turn order of the running combat. Each round: everyone declares, lowest initiative first, then everyone acts,
  * highest initiative first. The GM rolls initiative and moves it on; everyone sees whose step it is. */
-export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn, controls, shownId, onShow, card, threats = [] }: {
+export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFor, onDeclare, attacksFor, planned, onClearPlan, onMoveNow, onEndTurn, controls, shownId, onShow, card, threats = [], onNextRound }: {
   battle: BattleState; isGM: boolean;
   /** Token ids this screen runs (the GM's NPCs, or a player's own characters): highlighted as "you". */
   mine: ReadonlySet<string>;
@@ -39,6 +39,8 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   card?: React.ReactNode;
   /** Characters this screen runs that are being targeted on someone else's turn, and by whom: they can react. */
   threats?: { id: string; name: string; by: string[] }[];
+  /** The GM's Next round (after Last moves): it waits until every player is ready. */
+  onNextRound?: () => void;
 }) {
   const t = battle.turns;
   const missing = missingInitiative(battle);
@@ -61,7 +63,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
   const inCard = (id?: string) => !!(card && id && controls?.some(c => c.id === id));
   // a squad's place shows the squad (the GM sees its name, a player its front member and how many)
   const rowName = (id: string) => squadLabel(battle, id, nameOf, isGM) ?? nameOf(id);
-  const nextLabel = !t || !order.length ? 'Next' : t.phase === 'move' ? 'Start the next round' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Last moves';
+  const nextLabel = !t || !order.length ? 'Next' : t.phase === 'move' ? 'Next round' : at < order.length - 1 ? 'Next' : t.phase === 'declare' ? 'Start acting' : 'Last moves';
 
   return (
     <div className="rounded-xl border border-primary/30 bg-card p-3 space-y-2">
@@ -87,7 +89,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
                 <Button size="sm" variant="ghost" className="h-7 text-xs px-2" onClick={() => onChange(setInitiative({ ...battle, turns: undefined }, rollFor(battle.tokens.filter(k => !k.down).map(k => k.id))))}
                   title="Roll everyone's initiative again and start over at round 1">Reroll all</Button>
                 <Button size="sm" variant="outline" className="h-7 w-7 p-0" onClick={() => onChange(prevStep(battle))} aria-label="Back one step" title="Back one step"><ChevronLeft className="h-4 w-4" /></Button>
-                <Button size="sm" className="h-7 text-xs gap-1" onClick={() => onChange(nextStep(battle))}>{nextLabel}<ChevronRight className="h-3 w-3" /></Button>
+                <Button size="sm" className="h-7 text-xs gap-1" onClick={() => (t.phase === 'move' && onNextRound ? onNextRound() : onChange(nextStep(battle)))}>{nextLabel}<ChevronRight className="h-3 w-3" /></Button>
               </>
             )}
           </div>
@@ -148,7 +150,7 @@ export default function TurnOrder({ battle, isGM, mine, nameOf, onChange, rollFo
       )}
       {t?.phase === 'move' && (
         <p className="text-[11px] text-muted-foreground">
-          Anyone with walking left can drag their token now. {isGM ? 'Start the next round when everyone is done; it also starts by itself once nobody has walking left.' : 'The GM starts the next round.'} The next round refills everyone's actions, reactions and walking.
+          Anyone with walking left can drag their token now. {isGM ? 'Press Next round once every player is ready; it also starts by itself when they are all ready and nobody has walking left.' : 'Press Ready under the map when you are done; the next round starts once every player is ready.'} The next round is a new turn for everybody: actions, reactions and walking come back.
         </p>
       )}
       {/* on its turn to act, a character with a declared move can make it in one tap */}

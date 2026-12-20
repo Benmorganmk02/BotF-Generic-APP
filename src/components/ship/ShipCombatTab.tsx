@@ -5,7 +5,7 @@ import { useDiceRoll } from '../../context/DiceRollContext';
 import {
   shipSkillDice, shipSkillDisadv, getManeuverDivisor, getEnginePower, getOperatorBonus, getStationCharacter, computeAttack,
   getShieldsNow, getShieldMax, getHullNow, getHullIntegrityMax, getStructureNow, getStructuralIntegrityMax, describeShipHit,
-  attackArc, shipDistance, directionTo, angleOff, ARC_LABELS, TURN_PER_SUCCESS, isShipDestroyed,
+  attackArc, shipDistance, directionTo, angleOff, ARC_LABELS, TURN_PER_SUCCESS, isShipDestroyed, getShipPhase, shipsStillMoving, getWeaponGroups, WEAPON_LINKS,
   HIT_MULT_BASE, HIT_MULT_PER_SUCCESS_ABOVE, HIT_MULT_PER_SUCCESS_BELOW,
 } from '../../utils/shipData';
 import SpaceMap from '../campaign/SpaceMap';
@@ -13,7 +13,7 @@ import RollButton from '../dice/RollButton';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
-import { Crosshair, Send, Flame, Loader2 } from 'lucide-react';
+import { Crosshair, Flame, Loader2 } from 'lucide-react';
 import { useShipCampaign } from '../../context/ShipCampaignContext';
 import { toast } from 'sonner';
 
@@ -33,11 +33,12 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
 } = {}) {
   const { ship, setShip } = useShip();
   const { currentRoll } = useDiceRoll();
-  const [ours, setOurs] = useState(0);
-  const [theirs, setTheirs] = useState(0);
+  const [oursTyped, setOursTyped] = useState(0);
+  const [theirsTyped, setTheirsTyped] = useState(0);
   const [aimed, setAimed] = useState(0);
   // the weapons NOT taking part in the attack (new weapons start out attacking); kept on this device
-  const [off, setOff] = usePersistedState<string[]>(`botv_attack_off:${ship.id}`, [], 365 * 24 * 60 * 60 * 1000);
+  // which attack (a linked group of weapons, or one weapon on its own) fires next; kept on this device
+  const [groupPick, setGroupPick] = usePersistedState<string>(`botv_attack_group:${ship.id}`, '', 365 * 24 * 60 * 60 * 1000);
 
   // In a campaign: another ship in the campaign is the target, and its side rolls its own maneuvering
   const campaign = useShipCampaign();
@@ -46,12 +47,35 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
   // a destroyed ship can't be targeted (it stays in the list, greyed out)
   const target = targets.find(t => t.id === targetId && !isShipDestroyed(t.ship)) ?? null;
   const selfDestroyed = isShipDestroyed(ship);
-  const [asked, setAsked] = useState<string | null>(null);
   const [firing, setFiring] = useState(false);
-  const answer = asked && campaign ? campaign.api.answers[asked] : undefined;
-  useEffect(() => { if (answer) setTheirs(answer.successes); }, [answer]);
-  useEffect(() => { setAsked(null); }, [targetId]);
   useEffect(() => { onTargetChange?.(target?.id ?? null); }, [target?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // In a campaign, maneuvering is an opposed roll made once a round by each side and saved on its ship (its space map spot), so the
+  // attack reads both rolls straight from the saved ships: nothing is lost by switching tabs, reloading or a dropped connection.
+  const selfRow = campaign?.api.ships.find(s => s.id === campaign.selfId);
+  const myPos = selfRow?.ship.map, theirPos = target?.ship.map;
+  const linked = !!campaign; // both rolls come from the saved ships
+  const ours = linked ? (myPos?.rolled ? myPos.maneuver ?? 0 : 0) : oursTyped;
+  const theirs = linked ? (theirPos?.rolled ? theirPos.maneuver ?? 0 : 0) : theirsTyped;
+  const oursRolled = !linked || !!myPos?.rolled;
+  const theirsRolled = !linked || !!theirPos?.rolled;
+  const isGM = !!campaign?.api.isGM;
+  // players roll once a round; the GM can still change a roll
+  const canRollOurs = !linked || (!!myPos && (!oursRolled || isGM) && !selfDestroyed);
+  const setOurs = (n: number) => {
+    if (!linked) { setOursTyped(n); return; }
+    if (!campaign || !myPos) return;
+    void campaign.api.moveShip(campaign.selfId, { maneuver: Math.max(0, n), rolled: true });
+  };
+  // picking a target attacks it this round: its side is asked to roll its maneuvering (until it has), on every screen that runs it
+  const requestDefense = campaign?.api.requestDefense;
+  useEffect(() => {
+    if (!campaign || !target || !myPos || !theirPos || selfDestroyed) return;
+    if (myPos.target === target.id && (theirPos.rolled || !requestDefense)) return;
+    const t = window.setTimeout(() => { requestDefense?.({ id: campaign.selfId, name: ship.name || 'A ship' }, { id: target.id, name: target.name }); }, 300);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target?.id, !!myPos, !!theirPos, myPos?.target, selfDestroyed]);
 
   // the last roll made here fills in the numbers
   const seen = useRef(currentRoll?.id);
@@ -60,7 +84,13 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
     seen.current = currentRoll.id;
     if (currentRoll.label === MANEUVER_LABEL) setOurs(currentRoll.successes);
     else if (currentRoll.label === TARGETING_LABEL) setAimed(currentRoll.successes);
-    else if (currentRoll.label.startsWith(THEIR_LABEL_PREFIX)) { setTheirs(currentRoll.successes); setAsked(null); }
+    else if (currentRoll.label.startsWith(THEIR_LABEL_PREFIX)) {
+      if (!linked) setTheirsTyped(currentRoll.successes);
+      else if (campaign && target) campaign.api.answerDefense(
+        { attackId: `${campaign.selfId}>${target.id}:${target.ship.roundId ?? '0'}`, attackerShipId: campaign.selfId, attackerName: ship.name || 'A ship', targetShipId: target.id, targetName: target.name, senderId: campaign.api.userId },
+        currentRoll.successes, isGM && !target.isMine ? 'The GM' : target.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentRoll]);
 
   const manDice = shipSkillDice(ship, 'sublightManeuvering');
@@ -77,35 +107,65 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
   // Position: read from the space map when both ships are on it, otherwise picked by hand
   const [pickBearing, setPickBearing] = useState('0');
   const [pickDist, setPickDist] = useState('');
-  const selfRow = campaign?.api.ships.find(s => s.id === campaign.selfId);
-  const myPos = selfRow?.ship.map, theirPos = target?.ship.map;
   const fromMap = !!(myPos && theirPos);
   const bearing = fromMap ? Math.round(angleOff(myPos!.facing, directionTo(myPos!, theirPos!))) : Number(pickBearing);
   const distance = fromMap ? shipDistance(myPos!, theirPos!) : pickDist === '' ? undefined : Math.max(0, Number(pickDist) || 0);
-  // our maneuvering successes this round also set how far we may turn on the space map
-  const moveShip = campaign?.api.moveShip;
-  useEffect(() => {
-    if (!campaign || !myPos || (myPos.maneuver ?? 0) === ours) return;
-    const t = window.setTimeout(() => { void moveShip?.(campaign.selfId, { maneuver: ours }); }, 800);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ours, myPos?.maneuver, !!myPos]);
+  const groups = getWeaponGroups(ship);
+  const fired = (linked ? selfRow?.ship.map?.fired : undefined) ?? [];
+  const group = groups.find(g => g.key === groupPick) ?? groups.find(g => !fired.includes(g.key)) ?? groups[0];
+  const off = (ship.modules ?? []).filter(m => m.category === 'weapon' && !group?.weaponIds.includes(m.id)).map(m => m.id);
+  const groupFired = !!group && fired.includes(group.key);
+  const setLink = (id: string, link: string) => setShip(p => ({ ...p, modules: p.modules.map(m => (m.id === id ? { ...m, link: link === '__none__' ? undefined : link } : m)) }));
   const r = computeAttack(ship, { ourManeuvering: ours, targetManeuvering: theirs, targetingRoll: aimed, excluded: off, distance, bearing });
   const totalDamage = r.weapons.reduce((t, w) => t + w.damage, 0);
-  const toggleWeapon = (id: string, on: boolean) => setOff(prev => (on ? prev.filter(x => x !== id) : prev.includes(id) ? prev : [...prev, id]));
+  // round phases: attacks wait until every ship on the space map has made its first move
+  const stillMoving = campaign ? shipsStillMoving(campaign.api.ships) : [];
+  // In a campaign an attack needs both ships on the space map (for range and arc) and both maneuvering rolls made
+  const blocker = !campaign ? null
+    : selfDestroyed ? `${ship.name || 'This ship'} is destroyed`
+    : !target ? 'Pick a target to fire'
+    : !myPos ? `Place ${ship.name || 'this ship'} on the space map to fire`
+    : !theirPos ? `${target.name} is not on the space map`
+    : getShipPhase(selfRow!.ship) === 'move' ? 'Make our first move first (space map)'
+    : getShipPhase(selfRow!.ship) === 'finish' ? 'Done attacking this round'
+    : !group ? 'No weapons'
+    : groupFired ? `${group.label} has fired this round`
+    : stillMoving.length ? `Waiting for first moves: ${stillMoving.map(x => x.name).join(', ')}`
+    : !oursRolled ? 'Roll our maneuvering first'
+    : !theirsRolled ? `Waiting for ${target.name}'s maneuvering roll`
+    : totalDamage <= 0 ? (r.weapons.some(w => w.included) && r.weapons.filter(w => w.included).every(w => !w.inRange || !w.inArc) ? 'Out of range or arc' : 'No hits')
+    : null;
 
-  const askTarget = () => {
-    if (!campaign || !target) return;
-    setAsked(campaign.api.requestDefense({ id: campaign.selfId, name: ship.name || 'A ship' }, { id: target.id, name: target.name }));
-    toast.info(`Asked ${target.isMine ? 'you' : target.ownerEmail || 'its owner'} to roll ${target.name}'s Sublight Maneuvering.`, { description: 'It shows on their campaign page or ship sheet. The GM can answer too.' });
-  };
   const fire = async () => {
-    if (!campaign || !target || totalDamage <= 0 || selfDestroyed) return;
+    if (!campaign || !target || blocker) return;
     setFiring(true);
     try {
-      const hit = await campaign.api.fire(ship.name || 'A ship', target.id, totalDamage, { attackId: asked ?? undefined, attackerShipId: campaign.selfId });
+      // worked out again from the newest positions and rolls: a ship may have flown out of range or arc meanwhile
+      const check = (list: { id: string; name: string; ship: typeof ship }[]) => {
+        const me = list.find(s => s.id === campaign.selfId)?.ship.map, them = list.find(s => s.id === target.id)?.ship.map;
+        if (!me || !them) return 'Both ships must be on the space map.';
+        const meRow = list.find(s => s.id === campaign.selfId)!;
+        if (getShipPhase(meRow.ship) === 'finish') return 'This ship is done attacking this round.';
+        if (group && (me.fired ?? []).includes(group.key)) return `${group.label} has already fired this round.`;
+        const moving = shipsStillMoving(list);
+        if (moving.length) return `Attacks wait until every ship has made its first move: ${moving.map(x => x.name).join(', ')}.`;
+        if (!me.rolled) return 'Roll our maneuvering first.';
+        if (!them.rolled) return `${target.name} has not rolled its maneuvering yet.`;
+        const fresh = computeAttack(ship, { ourManeuvering: me.maneuver ?? 0, targetManeuvering: them.maneuver ?? 0, targetingRoll: aimed, excluded: off, distance: shipDistance(me, them), bearing: Math.round(angleOff(me.facing, directionTo(me, them))) });
+        const dmg = fresh.weapons.reduce((t, w) => t + w.damage, 0);
+        return dmg > 0 ? dmg : `${target.name} is out of range or arc of every weapon that is attacking (it is ${shipDistance(me, them)} units away).`;
+      };
+      const hit = await campaign.api.fire(ship.name || 'A ship', target.id, totalDamage, { attackId: `${campaign.selfId}>${target.id}:${target.ship.roundId ?? '0'}`, attackerShipId: campaign.selfId, check });
       toast.success(`${target.name} took ${describeShipHit(hit)}`, { description: [hit.shieldsDown ? 'Its shields are down.' : '', hit.hullGone ? 'Its hull is gone.' : '', hit.structureGone ? 'Its structure is gone.' : '', hit.hullGone || hit.structureGone ? 'It is destroyed.' : ''].filter(Boolean).join(' ') || undefined, duration: 8000 });
-      setOurs(0); setTheirs(0); setAimed(0); setAsked(null);
+      setAimed(0);
+      // each attack (weapon group) once a round; when all have fired the ship goes on to finish its move
+      if (group) {
+        const nowFired = [...new Set([...fired, group.key])];
+        const all = groups.every(g => nowFired.includes(g.key));
+        void campaign.api.moveShip(campaign.selfId, { fired: nowFired, ...(all ? { attacked: true } : {}) });
+        const nextGroup = groups.find(g => !nowFired.includes(g.key));
+        if (nextGroup) setGroupPick(nextGroup.key);
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not land the hit.');
     } finally { setFiring(false); }
@@ -164,12 +224,17 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
           <div className="space-y-1">
             <div className="text-xs font-medium text-foreground">1. Roll our maneuvering</div>
             <div className="flex items-center gap-2">
-              <Input type="number" min={0} value={ours} onChange={e => setOurs(num(e.target.value))} className="h-8 w-20" aria-label="Our maneuvering successes" />
+              <Input type="number" min={0} value={linked && !oursRolled ? '' : ours} placeholder="—" onChange={e => setOurs(num(e.target.value))} disabled={!canRollOurs} className="h-8 w-20" aria-label="Our maneuvering successes" />
               <span className="text-[11px] text-muted-foreground">successes</span>
-              <span className="text-[11px] font-medium text-primary">Roll</span>
-              {manDisadv !== 'auto-fail' && <RollButton label={MANEUVER_LABEL} diceCount={manDice} size="sm" inherentDisadvLvl={manDisadv as number} extras={{ inherentDisadvLvl: manDisadv as number, ...(divisor > 1 ? { successDivisor: divisor } : {}) }} />}
+              {canRollOurs && manDisadv !== 'auto-fail' && <>
+                <span className="text-[11px] font-medium text-primary">Roll</span>
+                <RollButton label={MANEUVER_LABEL} diceCount={manDice} size="sm" inherentDisadvLvl={manDisadv as number} extras={{ inherentDisadvLvl: manDisadv as number, ...(divisor > 1 ? { successDivisor: divisor } : {}) }} />
+              </>}
             </div>
-            <p className="text-[10px] text-muted-foreground">{manDice}d6 (Sublight Maneuvering){getEnginePower(ship) > 0 && divisor > 1 ? `, divided by ${divisor} for the engines` : ''}</p>
+            <p className="text-[10px] text-muted-foreground">
+              {manDice}d6 (Sublight Maneuvering){getEnginePower(ship) > 0 && divisor > 1 ? `, divided by ${divisor} for the engines` : ''}.
+              {linked && (!myPos ? ' Place the ship on the space map first.' : oursRolled ? ` Rolled ${ours} this round: it counts for turning, attacking and defending until New round.${isGM ? ' (GM: you can still change it.)' : ''}` : ' Once a round: it also sets how far the ship may turn, and defends it.')}
+            </p>
           </div>
           <div className="space-y-1">
             <div className="text-xs font-medium text-foreground">2. Target's maneuvering</div>
@@ -180,28 +245,27 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
               </Select>
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              <Input type="number" min={0} value={theirs} onChange={e => { setTheirs(num(e.target.value)); setAsked(null); }} className="h-8 w-20" aria-label="Target maneuvering successes" />
+              <Input type="number" min={0} value={linked && !theirsRolled ? '' : theirs} placeholder="—" onChange={e => setTheirsTyped(num(e.target.value))} disabled={linked} className="h-8 w-20" aria-label="Target maneuvering successes" />
               <span className="text-[11px] text-muted-foreground">successes</span>
-              {target && target.canEdit && tDisadv !== 'auto-fail' && (
+              {target && theirPos && target.canEdit && (!theirsRolled || isGM) && tDisadv !== 'auto-fail' && (
                 <>
                   <span className="text-[11px] font-medium text-primary">Roll</span>
                   <RollButton label={`${THEIR_LABEL_PREFIX}${target.name}`} diceCount={tDice} size="sm" inherentDisadvLvl={tDisadv as number} extras={{ inherentDisadvLvl: tDisadv as number, ...(tDivisor > 1 ? { successDivisor: tDivisor } : {}) }} />
                 </>
               )}
-              {target && <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={askTarget}><Send className="h-3 w-3 mr-1" />Ask them to roll</Button>}
             </div>
             {target && tShip ? (
               <>
-                <p className="text-[10px] text-muted-foreground">
-                  {asked && !answer ? 'Waiting for their roll… ' : answer ? `${answer.by || 'They'} rolled ${answer.successes}. ` : ''}
-                  {target.name}: {tDice}d6 Sublight Maneuvering{tDivisor > 1 ? `, divided by ${tDivisor} for its engines` : ''}.{target.canEdit ? ' You run this ship too, so you can roll for it.' : ''}
+                <p className={`text-[10px] ${linked && theirPos && !theirsRolled ? 'text-amber-500' : 'text-muted-foreground'}`} data-target-roll={!linked ? 'typed' : !theirPos ? 'off-map' : theirsRolled ? 'rolled' : 'waiting'}>
+                  {!theirPos ? `${target.name} is not on the space map: it has to be placed there to be attacked. ` : theirsRolled ? `${target.name} rolled ${theirs} this round. ` : `Waiting for ${target.name}'s maneuvering roll: ${target.canEdit ? 'you run it too, so roll for it here' : `${target.ownerEmail || 'its owner'} (or the GM) has been asked`}. `}
+                  {target.name}: {tDice}d6 Sublight Maneuvering{tDivisor > 1 ? `, divided by ${tDivisor} for its engines` : ''}.
                 </p>
                 <p className="text-[10px] text-muted-foreground">
                   Shields {Math.round(getShieldsNow(tShip)).toLocaleString()}/{getShieldMax(tShip).toLocaleString()} · Hull {Math.round(getHullNow(tShip)).toLocaleString()}/{getHullIntegrityMax(tShip).toLocaleString()} · Structure {Math.round(getStructureNow(tShip)).toLocaleString()}/{getStructuralIntegrityMax(tShip).toLocaleString()}
                 </p>
               </>
             ) : (
-              <p className="text-[10px] text-muted-foreground">{campaign ? 'Pick a ship, then roll for it or ask its side to roll (or type it in).' : 'Their Sublight Maneuvering roll (type it in). Add the ship to a campaign to fight other ships there.'}</p>
+              <p className="text-[10px] text-muted-foreground">{campaign ? 'Pick a ship: its side is asked to roll its maneuvering, and the roll fills in here by itself.' : 'Their Sublight Maneuvering roll (type it in). Add the ship to a campaign to fight other ships there.'}</p>
             )}
           </div>
           <div className="space-y-1">
@@ -252,19 +316,27 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
         ) : (
           <div className="rounded-md border border-border">
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-border/50 bg-muted/20 text-xs">
-              <span className="font-semibold text-foreground">4. Weapons attacking</span>
-              <span className="flex items-center gap-1">
-                <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => setOff([])}>All</Button>
-                <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => setOff(r.weapons.map(w => w.id))}>None</Button>
-              </span>
+              <span className="font-semibold text-foreground">4. Attack with</span>
+              <Select value={group?.key ?? ''} onValueChange={setGroupPick}>
+                <SelectTrigger className="h-7 w-56 max-sm:w-44 text-xs" aria-label="Attack with"><SelectValue /></SelectTrigger>
+                <SelectContent>{groups.map(g => <SelectItem key={g.key} value={g.key}>{g.label}{fired.includes(g.key) ? ' (fired)' : ''}</SelectItem>)}</SelectContent>
+              </Select>
             </div>
+            <p className="px-3 pt-1.5 text-[10px] text-muted-foreground">Linked weapons (the same letter) fire together as one attack; a weapon that is not linked is an attack of its own. Each attack fires once a round{linked ? `: ${groups.length - fired.filter(k => groups.some(g => g.key === k)).length} of ${groups.length} left` : ''}.</p>
             {r.weapons.map(w => (
               <div key={w.id} className={`flex items-center gap-x-4 gap-y-1 flex-wrap px-3 py-1.5 border-t border-border/50 first:border-t-0 text-xs ${w.included ? '' : 'opacity-50'}`}>
-                <label className="flex items-center gap-2 min-w-[8rem] flex-1 cursor-pointer">
-                  <input type="checkbox" className="h-4 w-4 accent-primary" checked={w.included} onChange={e => toggleWeapon(w.id, e.target.checked)} aria-label={`${w.name} attacks`} />
+                <span className="flex items-center gap-2 min-w-[8rem] flex-1">
+                  <Select value={ship.modules.find(m => m.id === w.id)?.link ?? '__none__'} onValueChange={v => setLink(w.id, v)}>
+                    <SelectTrigger className="h-6 w-20 text-[11px] px-2" aria-label={`${w.name} link`}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">No link</SelectItem>
+                      {WEAPON_LINKS.map(l => <SelectItem key={l} value={l}>Link {l}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                   <span className="font-semibold text-foreground truncate">{w.name}</span>
-                </label>
+                </span>
                 {!w.inRange && <span className="text-destructive">out of range ({w.range})</span>}
+                {w.range === null && <span className="text-amber-500" title="Set its Range on the Modules tab">no range set: reaches anywhere</span>}
                 {w.inRange && !w.inArc && <span className="text-destructive">not on target (arc {w.arcWidth}°)</span>}
                 <span><span className="text-muted-foreground">hits </span><span className="font-bold text-foreground">{f(w.hits)}</span><span className="text-muted-foreground"> of {w.attacks}</span></span>
                 <span><span className="text-muted-foreground">{f(w.damageEach)} each = </span><span className="font-bold text-foreground">{f(w.damage)}</span></span>
@@ -277,11 +349,14 @@ export function ShipCombatTab({ embedded = false, onTargetChange }: {
           </div>
         )}
         <div className="flex justify-end items-center gap-2 flex-wrap">
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setOurs(0); setTheirs(0); setAimed(0); setAsked(null); }}>Clear</Button>
+          {!linked && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setOursTyped(0); setTheirsTyped(0); setAimed(0); }}>Clear</Button>}
+          {campaign && selfRow?.ship.map && !selfDestroyed && getShipPhase(selfRow.ship) === 'attack' && (
+            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => void campaign.api.moveShip(campaign.selfId, { attacked: true })} title="No more attacks this round: go on to finish the move">{fired.length ? 'Done attacking' : 'Pass on the attack'}</Button>
+          )}
           {campaign && (
-            <Button size="sm" className="h-8 text-xs" disabled={!target || totalDamage <= 0 || firing || selfDestroyed} onClick={() => void fire()}>
+            <Button size="sm" className="h-8 text-xs" disabled={!!blocker || firing} onClick={() => void fire()} data-fire-blocker={blocker ?? ''}>
               {firing ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Flame className="h-3.5 w-3.5 mr-1" />}
-              {selfDestroyed ? `${ship.name || 'This ship'} is destroyed` : target ? `Fire at ${target.name}: ${f(totalDamage)} damage` : 'Pick a target to fire'}
+              {blocker ?? `Fire at ${target!.name}: ${f(totalDamage)} damage`}
             </Button>
           )}
         </div>

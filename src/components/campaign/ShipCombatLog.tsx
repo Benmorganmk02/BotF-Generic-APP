@@ -15,15 +15,16 @@ import { ChevronDown, ChevronRight, Flame } from 'lucide-react';
 export default function ShipCombatLog({ api }: { api: CampaignShipsApi }) {
   const [shown, setShown] = usePersistedState('botv_ship_log_open', true, 365 * 24 * 60 * 60 * 1000);
   const [more, setMore] = useState(false);
-  if (!api.log.length) return null;
-  const pendingFor = (e: ShipLogEntry): { req: DefenseRequest; ship: LoadedCampaignShip } | null => {
-    const req = api.requests.find(r => r.attackId === e.id);
-    const ship = req ? api.ships.find(s => s.id === req.targetShipId) : undefined;
-    return req && ship && ship.canEdit && !e.answer && !e.hit ? { req, ship } : null;
-  };
-  const newest = [...api.log].reverse();
-  const mine = newest.filter(e => pendingFor(e));
-  const rest = newest.filter(e => !pendingFor(e));
+  // the maneuvering rolls this screen has to make: every ship it runs that is being attacked and has not rolled this round
+  // (read from the saved ships, so they are here even if the message about the attack never arrived)
+  const mine = api.requests
+    .map(req => ({ req, ship: api.ships.find(s => s.id === req.targetShipId) }))
+    .filter((x): x is { req: DefenseRequest; ship: LoadedCampaignShip } => !!x.ship && x.ship.canEdit)
+    // one roll a ship: several attackers share it
+    .filter((x, i, all) => all.findIndex(y => y.ship.id === x.ship.id) === i);
+  if (!api.log.length && !mine.length) return null;
+  const waiting = new Set(mine.map(m => m.req.attackId));
+  const rest = [...api.log].reverse().filter(e => !waiting.has(e.id));
   const LIMIT = 3;
   const visible = shown ? (more ? rest : rest.slice(0, LIMIT)) : [];
   return (
@@ -37,7 +38,7 @@ export default function ShipCombatLog({ api }: { api: CampaignShipsApi }) {
           <div className="flex-1 h-px bg-border" />
           <Button size="sm" variant="ghost" className="h-6 text-[11px] px-2" onClick={api.clearLog}>Clear</Button>
         </div>
-        {mine.map(e => { const p = pendingFor(e)!; return <Prompt key={e.id} req={p.req} target={p.ship} api={api} />; })}
+        {mine.map(p => <Prompt key={p.req.attackId} req={p.req} target={p.ship} api={api} />)}
         {visible.length > 0 && <div className="divide-y divide-border/40">{visible.map(e => <Line key={e.id} e={e} />)}</div>}
         {shown && rest.length > LIMIT && (
           <button onClick={() => setMore(m => !m)} className="text-[11px] text-muted-foreground hover:text-foreground px-1">

@@ -2,7 +2,7 @@ import { useShip } from '../../context/ShipContext';
 import { SHIP_ATTR_KEYS, SHIP_ATTRIBUTE_INFO, SHIP_SIZES, SHIP_LEVELS, getShipSize } from '../../types/ship';
 import type { ShipSizeKey } from '../../types/ship';
 import {
-  getReactorPerTurn, getPowerGenerated, getPowerCaps, getSystemAssigned, getTotalAssigned, endTurn, getShieldPoints, getShieldRecharge, getShieldAmount, SHIELD_RECHARGE, SHIELD_JUMP_START_POINTS, shipSkillDice, shipSkillDisadv,
+  getReactorPerTurn, getPowerGenerated, getPowerCaps, getSystemAssigned, getTotalAssigned, getShieldPoints, getShieldRecharge, getShieldAmount, SHIELD_RECHARGE, SHIELD_JUMP_START_POINTS, shipSkillDice, shipSkillDisadv,
   getHullIntegrityMax, getStructuralIntegrityMax, getShieldMax, getShieldsMissing, getHullNow, getStructureNow, getShieldsNow, describeIntegrityFormulas,
 } from '../../utils/shipData';
 import ShipAttributeCard from './ShipAttributeCard';
@@ -10,6 +10,8 @@ import ShipSkillCard from './ShipSkillCard';
 import CrewPicker from './CrewPicker';
 import RollButton from '../dice/RollButton';
 import ModuleRp from './ModuleRp';
+import NewRoundButton from './NewRoundButton';
+import { useShipCampaign } from '../../context/ShipCampaignContext';
 import { RP_SYSTEM } from '../../types/ship';
 import type { PowerSystem } from '../../types/ship';
 import { Button } from '@/components/ui/button';
@@ -19,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { Textarea } from '@/components/ui/textarea';
-import { Minus, Plus, Wrench, Zap, Shield, ShieldHalf, Hammer, Crosshair, Rocket, RotateCcw, Radar, Radio, Bot } from 'lucide-react';
+import { Minus, Plus, Wrench, Zap, Shield, ShieldHalf, Hammer, Crosshair, Rocket, Radar, Radio, Bot } from 'lucide-react';
 
 const fmt = (n: number) => n.toLocaleString();
 
@@ -181,6 +183,7 @@ const SYSTEMS: { key: PowerSystem; label: string; icon: typeof Zap }[] = [
 
 export function ShipStatusTab() {
   const { ship, setShip } = useShip();
+  const campaign = useShipCampaign();
   const f = describeIntegrityFormulas(ship);
   const shieldsMissing = getShieldsMissing(ship);
   const generated = getReactorPerTurn(ship);
@@ -203,12 +206,12 @@ export function ShipStatusTab() {
             <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground space-y-0.5">
               <p>
                 <span className="font-medium text-foreground">Shield generator:</span> {getShieldPoints(ship)} reactor point{getShieldPoints(ship) === 1 ? '' : 's'} in this turn, recharging{' '}
-                <span className="font-medium text-foreground">{Math.round(getShieldRecharge(ship)).toLocaleString()}</span> at New turn.
+                <span className="font-medium text-foreground">{Math.round(getShieldRecharge(ship)).toLocaleString()}</span> at New round.
               </p>
               <p>Each reactor point recharges {Math.round(SHIELD_RECHARGE * 100)}% of the generator's amount ({getShieldAmount(ship).toLocaleString()} gives {(getShieldAmount(ship) * SHIELD_RECHARGE).toLocaleString(undefined, { maximumFractionDigits: 1 })} a point). At least 1 point each turn keeps the shields up.</p>
               {getShieldsNow(ship) <= 0
                 ? <p className="text-amber-500">Shields are down: put in {SHIELD_JUMP_START_POINTS} reactor points in one turn (enough to recharge the generator's {getShieldAmount(ship).toLocaleString()}) to jump start them.</p>
-                : getShieldPoints(ship) < 1 && <p className="text-amber-500">No reactor point in the shield generator yet: the shields will go down at New turn.</p>}
+                : getShieldPoints(ship) < 1 && <p className="text-amber-500">No reactor point in the shield generator yet: the shields will go down at New round.</p>}
             </div>
           </>
         )
@@ -253,9 +256,9 @@ export function ShipStatusTab() {
           <span className={`text-sm font-medium ${left < 0 ? 'text-destructive' : 'text-foreground'}`}>
             {left >= 0 ? `${left} reactor point${left === 1 ? '' : 's'} unassigned` : `Over by ${-left}`} <span className="text-muted-foreground font-normal">({used} of {generated} assigned)</span>
           </span>
-          <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => { const r = endTurn(ship); setShip(r.ship); if (r.note) toast(r.note); }}><RotateCcw className="h-3.5 w-3.5" />New turn</Button>
+          <NewRoundButton api={campaign?.api} selfId={campaign?.selfId} ship={ship} setShip={setShip} className="h-8" />
         </div>
-        <p className="text-[11px] text-muted-foreground">Each system can take at most its own rating each turn, shared by all of its modules: Weapons and Shield Systems (3 + Reactor + skill), and Propulsion, Sensors and Comms (3 + their attribute), and 1 for each copilot seat. Put the points into the modules themselves. Points past a module's own max are overdrive: they do not count against the limit, but each gives half the one before and raises the overload chance. New turn starts with 1 point in each module, and you move them from there. Engines and the hyperdrive count as Propulsion. A first reading of the rules, to tune.</p>
+        <p className="text-[11px] text-muted-foreground">Each system can take at most its own rating each turn, shared by all of its modules: Weapons and Shield Systems (3 + Reactor + skill), and Propulsion, Sensors and Comms (3 + their attribute), and 1 for each copilot seat. Put the points into the modules themselves. Points past a module's own max are overdrive: they do not count against the limit, but each gives half the one before and raises the overload chance. The points stay as you set them from round to round: pick next round's power before you end your turn. New round recharges the shields from the shield generators' points. Engines and the hyperdrive count as Propulsion. A first reading of the rules, to tune.</p>
       </div>
     </div>
   );

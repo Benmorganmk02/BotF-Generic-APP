@@ -17,14 +17,20 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
-import { Rocket, Plus, Trash2, Edit, Loader2, UserCheck } from 'lucide-react';
+import { Rocket, Plus, Trash2, Edit, Loader2, UserCheck, Map as MapIcon, LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 
 const fmt = (n: number) => Math.round(n).toLocaleString();
 
 /** The campaign's Ships: everyone's ships in this campaign, with their shields, hull and structure, ready for ship-vs-ship combat. */
-export default function CampaignShips({ api, campaignId, onOpen, addOpen, setAddOpen }: {
+export default function CampaignShips({ api, campaignId, onOpen, addOpen, setAddOpen, showMap, onOpenMap, onCloseMap, onReveal }: {
   api: CampaignShipsApi; campaignId: string; onOpen: (campaignShipId: string) => void; addOpen: boolean; setAddOpen: (v: boolean) => void;
+  /** The space map shows only while the GM has it open (opened from this tab; the battle map opens from Combat). */
+  showMap: boolean;
+  /** The GM opens or closes the space map for everyone. */
+  onOpenMap?: () => void; onCloseMap?: () => void;
+  /** Called when "Show controls" is pressed, so the page can show where the controls are. */
+  onReveal?: () => void;
 }) {
   const [removeTarget, setRemoveTarget] = useState<LoadedCampaignShip | null>(null);
   const setupMissing = api.error === CAMPAIGN_SHIPS_SETUP_HINT;
@@ -36,6 +42,7 @@ export default function CampaignShips({ api, campaignId, onOpen, addOpen, setAdd
   const [targetId, setTargetId] = useState<string | null>(null);
   const showControls = (id: string) => {
     setShownId(id); setCollapsed(false);
+    onReveal?.();
     requestAnimationFrame(() => document.querySelector('[data-ship-controls]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
 
@@ -66,10 +73,21 @@ export default function CampaignShips({ api, campaignId, onOpen, addOpen, setAdd
       ) : (
         <>
           {/* the space map, with the ship combat history under it (like the battle map and its combat history) */}
-          <details className="rounded-xl border border-border bg-card p-3 group/map space-y-2" open>
-            <summary className="text-sm font-semibold text-foreground cursor-pointer select-none">Space map</summary>
-            <div className="pt-2"><SpaceMap api={api} focusId={shown?.id} targetId={targetId ?? undefined} /></div>
-          </details>
+          {showMap ? (
+            <div className="rounded-xl border border-sky-500/30 bg-card p-3 space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <MapIcon className="h-4 w-4 text-sky-400 shrink-0" />
+                <h3 className="text-sm font-semibold text-foreground">Space map</h3>
+                {onCloseMap && <Button size="sm" variant="outline" className="h-7 text-xs gap-1 ml-auto" onClick={onCloseMap} title="Close the space map for everyone (ships keep their places)"><LogOut className="h-3 w-3" />Close space map</Button>}
+              </div>
+              <SpaceMap api={api} focusId={shown?.id} targetId={targetId ?? undefined} />
+            </div>
+          ) : onOpenMap ? (
+            <div className="flex items-center gap-2 flex-wrap rounded-xl border border-dashed border-border p-3">
+              <span className="text-xs text-muted-foreground flex-1 min-w-[12rem]">The space map is closed. Opening it shows it to everyone here.</span>
+              <Button size="sm" className="h-7 text-xs gap-1" onClick={onOpenMap}><MapIcon className="h-3 w-3" />Open space map</Button>
+            </div>
+          ) : <p className="text-[11px] text-muted-foreground">The space map shows here when the GM opens it.</p>}
           <ShipCombatLog api={api} />
 
           {/* Ship controls: run a ship from here, like the character controls */}

@@ -105,7 +105,7 @@ function Entry({ ex, nameOf, defense, canOverride, canDamage, applierName, needs
       {ex.mutual && !ex.counter && ex.defense && <p className="text-[11px] text-amber-400">{whom}'s defense roll was also its attack on {who} (one melee roll each){ex.defense.successes > ex.attack.successes ? ': it won, see the counter.' : '.'}</p>}
       {ex.defense ? null : defense ? (
         <div className="space-y-1">
-          <p className="font-semibold text-amber-500">{whom} must defend: {ex.kind === 'melee' ? 'roll melee against it (equal successes cancel out)' : ex.kind === 'ranged' ? 'roll Acrobatics or Intuition to raise the difficulty' : 'pick a roll'}</p>
+          <p className="font-semibold text-amber-500">{whom} must defend: {ex.kind === 'melee' ? 'roll melee against it (equal successes cancel out)' : ex.kind === 'ranged' ? 'roll Acrobatics or Intuition to raise the difficulty (one roll covers every shot at them this round)' : 'pick a roll'}</p>
           <DefensePicker options={defense} onRoll={onDefend} />
         </div>
       ) : (

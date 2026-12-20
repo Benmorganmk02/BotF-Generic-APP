@@ -15,14 +15,15 @@ export function useCampaignShipCopy(api: CampaignShipsApi, shipId: string | unde
   const rowRef = useRef(row);
   rowRef.current = row;
 
-  // When this ship is hit, the open editor takes in the new shields, hull and structure (nothing else changes)
+  // When this ship is hit, or a New round recharged its shields, the open editor takes in the new shields, hull and structure
   const lastHitId = row?.ship.lastHit?.id;
+  const roundId = row?.ship.roundId;
   const externalPatch = useMemo(() => {
-    if (!row || !lastHitId) return null;
+    if (!row || (!lastHitId && !roundId)) return null;
     const { shields, hull, structure, lastHit } = row.ship;
-    return { key: lastHitId, patch: { shields, hull, structure, lastHit } };
+    return { key: `${lastHitId ?? ''}|${roundId ?? ''}`, patch: { shields, hull, structure, lastHit, roundId } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastHitId, hitKey]);
+  }, [lastHitId, roundId, hitKey]);
 
   const announced = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -37,8 +38,11 @@ export function useCampaignShipCopy(api: CampaignShipsApi, shipId: string | unde
   const save = async (s: Ship, o?: { silent?: boolean }): Promise<{ patch?: Partial<Ship> } | void> => {
     if (!shipId) return;
     // the space map position belongs to the map, not to this editor: always save the newest one
-    const pos = rowRef.current?.ship.map;
-    const data = JSON.stringify({ ...s, map: pos });
+    const stored = rowRef.current?.ship;
+    const pos = stored?.map;
+    // a New round made elsewhere (or not yet taken in here) set the shields: keep those
+    const round = stored && (stored.roundId ?? '') !== (s.roundId ?? '') ? { shields: stored.shields, roundId: stored.roundId } : {};
+    const data = JSON.stringify({ ...s, ...round, map: pos });
     const savedText = await saveCampaignShip({ campaignShipId: shipId, name: s.name, data });
     let patch: Partial<Ship> | undefined;
     try {

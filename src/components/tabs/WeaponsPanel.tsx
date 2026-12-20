@@ -33,6 +33,8 @@ import DamageRollButton from '../dice/DamageRollButton';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { useMultiTargetPenalty } from '../../context/CombatContext';
 import { weaponFreeTargets } from '../../utils/multiTarget';
+import { weaponLength } from '../../utils/engagement';
+import EngagementPicker, { useEngagementRange } from '../sheet/EngagementPicker';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function weaponSummaryLine(w: Weapon): string {
@@ -77,6 +79,9 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
   const multiPenalty = useMultiTargetPenalty(weaponFreeTargets(c, weapon));
   const injuryPenalty = useInjuryPenalty();
   const totalAttackDice = Math.max(0, profDice + weaponMod - multiPenalty - injuryPenalty);
+  // engagement ranges (utils/engagement): outside the weapon's ranges the attack has disadvantage
+  const wLen = weaponLength(weapon);
+  const range = useEngagementRange(wLen);
   const validHeads = weapon.heads.filter(h => h.category && h.subType);
 
   const toggleGrip = (g: '1h' | '2h') => {
@@ -158,7 +163,7 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
           </div>
           <div className="flex items-center gap-1 shrink-0">
             {linkedProf ? (
-              <RollButton label={`${weapon.name} Attack (${linkedProf.name})`} diceCount={totalAttackDice} size="sm" />
+              <RollButton label={`${weapon.name} Attack (${linkedProf.name})`} diceCount={totalAttackDice} size="sm" inherentDisadvLvl={range.dis} />
             ) : (
               <span className="text-[10px] text-muted-foreground italic">
                 {swordDef ? `Take ${swordDef.name} to attack` : 'Link prof for attack'}
@@ -168,6 +173,7 @@ function WeaponCard({ weapon, onEdit, onDelete, onCopy, onMoveUp, onMoveDown }: 
         </div>}
 
         {!(swordDef && linkedProf) && <OpponentCounter />}
+        {!(swordDef && linkedProf) && <EngagementPicker len={wLen} at={range.at} onChange={range.setAt} />}
 
         {validHeads.map((h, i) => {
           const mult = getTotalMultiplierForHandedness(h.category, h.subType, grip);

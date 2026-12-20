@@ -7,7 +7,7 @@ import type { GetCampaignCharactersOutputType } from '../../lib/api/social';
 import { getLocalCharacter, saveLocalCharacter } from '../../utils/storage';
 import { getHPMax, getStaminaMax, getManaMax } from '../../utils/mechanics';
 import { changeSig } from '../../utils/charSig';
-import type { Character } from '../../types/character';
+import { INJURY_LOCATIONS, type Character } from '../../types/character';
 import NpcAttacks from './NpcAttacks';
 import NpcAttack from './NpcAttack';
 import SquadFollower from './SquadFollower';
@@ -222,7 +222,11 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
   // +/- adjust the latest value, so quick repeated clicks all count
   const adjust = (key: 'hitPoints' | 'stamina' | 'mana', max: number) => (delta: number) =>
     setCharacter(p => ({ ...p, [key]: { current: Math.max(0, Math.min(max, p[key].current + delta)), max } }));
-  const restore = () => { setHP(hpMax); setSta(staMax); setMana(manaMax); };
+  // Restore = back to full: health, stamina, mana, and every injury healed
+  const restore = () => {
+    setHP(hpMax); setSta(staMax); setMana(manaMax);
+    setCharacter(p => ({ ...p, injuries: Object.fromEntries(INJURY_LOCATIONS.map(l => [l, []])) as unknown as Character['injuries'] }));
+  };
 
   // Opening the sheet waits for any pending save, so the sheet loads what you just changed
   const openSheet = async () => { await persistRef.current(); if (inFlight.current) await inFlight.current; onOpenSheet(); };
@@ -260,7 +264,7 @@ export default function NpcControl({ npc, onOpenSheet, onDuplicate, collapsed = 
         </div>
         {!collapsed && <div className="flex items-center gap-2 flex-wrap">
           <span className={`text-[11px] ${status === 'error' ? 'text-destructive' : 'text-muted-foreground'}`} aria-live="polite">{statusLabel}</span>
-          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={restore} title="Refill health, stamina and mana to full">
+          <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={restore} title="Refill health, stamina and mana to full and heal every injury">
             <HeartPulse className="h-3 w-3" />Restore
           </Button>
           {onDuplicate && (

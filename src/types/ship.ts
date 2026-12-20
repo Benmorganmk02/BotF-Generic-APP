@@ -203,6 +203,9 @@ export interface ShipModule {
   custom?: ModuleCustomField[];
   /** Reactor points put into this module this turn (see RP_SYSTEM). */
   rp?: number;
+  /** Weapon modules only: the link group (A, B...). Linked weapons fire together as one attack; every group, and every weapon that
+   * is not linked, is its own attack, once a round. */
+  link?: string;
   /** NavComp module only: the vocation of the operator that it multiplies (default Navcomp). */
   vocation?: string;
   /** The character who crews this module, and what they are called here (Gunner, Engineer...). */
@@ -260,6 +263,8 @@ export interface Ship {
   map?: ShipMapPos;
   /** Campaign copies only: the last hit another ship landed on this one (see applyShipDamage). */
   lastHit?: ShipHit;
+  /** Campaign copies only: changes with every New round, so a sheet that is open takes in the new shields. */
+  roundId?: string;
   notes: string;
   createdAt?: string;
 }
@@ -270,6 +275,17 @@ export interface ShipMapPos {
   facing: number;
   /** This round: distance flown, degrees turned, and the Sublight Maneuvering successes that allow the turning. */
   moved?: number; turned?: number; maneuver?: number;
+  /** This round's Sublight Maneuvering roll has been made (`maneuver` holds its successes). Each ship rolls once a round: the
+   * same roll lets it turn, attack and defend, so an attack reads both sides' rolls from here. */
+  rolled?: boolean;
+  /** Round phases (Amdrick 2026-12-20): its first move is done (or it has flown its whole distance)... */
+  firstMove?: boolean;
+  /** ...and it has made its attack this round (or passed), so it may finish its move. */
+  attacked?: boolean;
+  /** The weapon groups (see getWeaponGroups) that have fired this round. */
+  fired?: string[];
+  /** The campaign ship this one is attacking this round (its side is asked to roll its maneuvering until it has). */
+  target?: string;
   /** Where it was before its last move this round, so the GM can return it (cancel a move or an override). */
   prev?: { x: number; y: number; facing: number; moved?: number; turned?: number };
 }

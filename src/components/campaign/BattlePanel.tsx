@@ -5,7 +5,6 @@ import { setDown } from '../../utils/turnOrder';
 import { DRAW_COLORS, EFFECT_KINDS, MIN_EFFECT_RADIUS, MAX_EFFECT_RADIUS, upsertEffect, removeEffect, clearEffects, addToken, removeToken, setHostile, setLabel, setShield, undoStroke, clearDrawings, defaultNpcBase, resizeBattle, resetMovement, stepMapSize, WALK_SPEED, GM_COLORS, PLAYER_COLORS } from '../../utils/battle';
 import BattleMap from './BattleMap';
 import SquadManager from './SquadManager';
-import { newRound } from '../../utils/turnOrder';
 import type { MapTool, MapTargeting, AttackLine, MapPlan } from './BattleMap';
 import { EFFECT_STYLES } from './EffectView';
 import type { SpellDraw } from './SpellOverlay';
@@ -22,7 +21,7 @@ const isNpcChar = (c: CampaignChar) => c.characterType === 'gm' || c.isNpc;
 
 /** The battle map for a running combat. Everyone in the campaign sees the map and a player moves their own token; the
  * GM moves every token, adds characters to it, and sets whether each NPC is friendly or hostile. */
-export default function BattlePanel({ battle, characters, isGM, viewerId, onChange, onMoveToken, plans, onEnd, onExit, pings, onPing, onDrawStroke, onEffect, onEdit, spells, onAim, onHop, spellNote, targeting, onPickTarget, attackLines, combatNote, below }: {
+export default function BattlePanel({ battle, characters, isGM, viewerId, onChange, onMoveToken, plans, onEnd, onExit, pings, onPing, onDrawStroke, onEffect, onEdit, spells, onAim, onHop, spellNote, targeting, onPickTarget, attackLines, combatNote, below, onNextRound, readyBar }: {
   battle: BattleState; characters: CampaignChar[]; isGM: boolean; viewerId: string;
   onChange: (next: BattleState) => void; onMoveToken: (id: string, x: number, y: number, override: boolean) => void; plans?: MapPlan[]; onEnd: () => void; onExit: () => void;
   pings: MapPing[]; onPing: (x: number, y: number) => void; onDrawStroke: (s: Drawing) => void; onEffect: (e: MapEffect) => void;
@@ -31,6 +30,8 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
   spells?: SpellDraw[]; onAim?: (p: Point) => void; onHop?: (index: number, p: Point | null) => void; spellNote?: React.ReactNode;
   /** Combat: the attack being aimed here, the attacks going on, a note above the map, and the attack log under it. */
   targeting?: MapTargeting | null; onPickTarget?: (id: string) => void; attackLines?: AttackLine[]; combatNote?: React.ReactNode; below?: React.ReactNode;
+  /** The GM's Next round (it waits until every player is ready), and who is ready. */
+  onNextRound: () => void; readyBar?: React.ReactNode;
 }) {
   const [tool, setTool] = useState<MapTool>('move');
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
@@ -56,7 +57,7 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
         </div>
         {isGM && (
           <div className="flex items-center gap-1.5 flex-wrap">
-            {battle.combat !== false && <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => onChange(newRound(battle))} title={`Start the next round: everyone gets their actions, reactions and ${WALK_SPEED} m of walking back${battle.turns ? ', and declaring starts again' : ''}`}><Footprints className="h-3 w-3" />New round</Button>}
+            {battle.combat !== false && <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={onNextRound} title={`Start the next round once every player is ready: a new turn for everybody (actions, reactions and ${WALK_SPEED} m of walking back)${battle.turns ? ', and declaring starts again' : ''}`}><Footprints className="h-3 w-3" />Next round</Button>}
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => resize(smaller)} disabled={!smaller} title="Make the map smaller"><Minimize2 className="h-3 w-3" />Smaller map</Button>
             <Button size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={() => resize(bigger)} disabled={!bigger} title="Make the map bigger"><Maximize2 className="h-3 w-3" />Bigger map</Button>
             {battle.combat !== false && <Button size="sm" variant="destructive" className="h-7 text-xs" onClick={onEnd} title="Combat ends; the map stays open">End combat</Button>}
@@ -107,6 +108,8 @@ export default function BattlePanel({ battle, characters, isGM, viewerId, onChan
         {isGM && tool === 'move' && ((battle.drawings?.length ?? 0) > 0 || (battle.effects?.length ?? 0) > 0) && <span className="text-[11px] text-muted-foreground">Right-click (or press and hold) a drawing or effect to edit or remove it.</span>}
         {tool === 'draw' && <span className="text-[11px] text-muted-foreground">Drag on the map to draw. Players see it live.</span>}
       </div>
+
+      {battle.combat !== false && readyBar}
 
       {spellNote && <div className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1.5 text-xs text-foreground" aria-live="polite">{spellNote}</div>}
       {combatNote && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-foreground" aria-live="polite">{combatNote}</div>}

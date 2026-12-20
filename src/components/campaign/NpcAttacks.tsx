@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { weaponLength } from '../../utils/engagement';
+import EngagementPicker, { useEngagementRange } from '../sheet/EngagementPicker';
 import SingleShotRolls from '../sheet/SingleShotRolls';
 import FireModePicker from '../sheet/FireModePicker';
 import FamiliarityControl from '../sheet/FamiliarityControl';
@@ -58,6 +60,8 @@ function MeleeRow({ w }: { w: Weapon }) {
   const injuryPenalty = useInjuryPenalty();
   const dice = prof ? Math.max(0, getProfDice(c, prof) + mod + bonus - multiPenalty - injuryPenalty) : 0;
   const multiDice = totals ? getMultiOpponentDice(totals, opponents) : 0;
+  const wLen = weaponLength(w);
+  const range = useEngagementRange(wLen);
   const heads = w.heads.filter(h => h.category && h.subType);
   const setGrip = (g: '1h' | '2h') => setCharacter(p => ({ ...p, weapons: p.weapons.map(x => x.id === w.id ? { ...x, currentGrip: g } : x) }));
 
@@ -76,7 +80,7 @@ function MeleeRow({ w }: { w: Weapon }) {
         </span>
       )}
       {prof ? (
-        <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />{multiDice > 0 && <span className="text-[10px] text-muted-foreground">(+{multiDice}d6 extra opponents)</span>}<RollButton label={`${w.name} Attack`} diceCount={dice} size="sm" /></span>
+        <span className="flex items-center gap-0.5"><Chip label="Atk" value={`${dice}d6`} /><InjuryPenaltyNote />{multiDice > 0 && <span className="text-[10px] text-muted-foreground">(+{multiDice}d6 extra opponents)</span>}<RollButton label={`${w.name} Attack`} diceCount={dice} size="sm" inherentDisadvLvl={range.dis} /><EngagementPicker len={wLen} at={range.at} onChange={range.setAt} compact /></span>
       ) : (
         <span className="text-[11px] text-muted-foreground italic">no proficiency linked</span>
       )}

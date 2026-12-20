@@ -15,7 +15,9 @@ import { ShieldAlert, Send, X } from 'lucide-react';
 export default function ShipDefensePrompts({ api, onlyShipId, className = '', note = false }: { api: CampaignShipsApi; onlyShipId?: string; className?: string; note?: boolean }) {
   const mine = api.requests
     .map(r => ({ r, ship: api.ships.find(s => s.id === r.targetShipId) }))
-    .filter((x): x is { r: DefenseRequest; ship: LoadedCampaignShip } => !!x.ship && x.ship.canEdit && (!onlyShipId || x.ship.id === onlyShipId));
+    .filter((x): x is { r: DefenseRequest; ship: LoadedCampaignShip } => !!x.ship && x.ship.canEdit && (!onlyShipId || x.ship.id === onlyShipId))
+    // one roll a ship this round, however many ships attack it
+    .filter((x, i, all) => all.findIndex(y => y.ship.id === x.ship.id) === i);
   if (mine.length === 0) return null;
   if (note) {
     return (
@@ -59,7 +61,7 @@ export function Prompt({ req, target, api }: { req: DefenseRequest; target: Load
       <ShieldAlert className="h-4 w-4 text-destructive shrink-0" />
       <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-1.75rem)] text-xs">
         <p className="font-semibold text-foreground"><span className="text-destructive">{req.attackerName}</span> is attacking {target.name}!</p>
-        <p className="text-muted-foreground">Roll {target.name}'s Sublight Maneuvering ({dice}d6{divisor > 1 ? `, divided by ${divisor} for its engines` : ''}). The successes go back to the attacker.</p>
+        <p className="text-muted-foreground">Roll {target.name}'s Sublight Maneuvering ({dice}d6{divisor > 1 ? `, divided by ${divisor} for its engines` : ''}). It is its roll for this round: it defends against every attacker and sets how far it may turn. They can't fire until it is made.</p>
       </div>
       <div className="flex items-center gap-1.5 max-sm:w-full max-sm:justify-end">
         {disadv !== 'auto-fail' && <RollButton label={label} diceCount={dice} inherentDisadvLvl={disadv as number} extras={{ inherentDisadvLvl: disadv as number, ...(divisor > 1 ? { successDivisor: divisor } : {}) }} />}

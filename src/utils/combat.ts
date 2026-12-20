@@ -18,6 +18,8 @@ import { getTotalInjuryDiceLoss, injuryAttackPenalty, resolveHitVsArmor, applyAr
 import { combatStr } from './mechanics';
 import { weaponFreeTargets } from './multiTarget';
 import { gunVolley, gunFamiliarity, gunProfLevel } from './gunFamiliarity';
+import { MELEE_MAX_GAP, weaponLength } from './engagement';
+import type { WeaponLength } from './engagement';
 export { multiTargetPenalty, multiTargetNote, weaponFreeTargets, singleShotPenalty, singleShotRolls, singleShotNote, isSingleShot, rollsPerTarget, targetsNote } from './multiTarget';
 export { FAMILIARITY_MAX, semiTargetPenalty, targetPenalty, targetRolls, targetNote, fullAutoAttacks, fullAutoNote, fullAutoFreeBullets, fullAutoMaxTargets, shotTimeUsed, shotStaminaCost, gunFamiliarity, gunProfLevel, gunVolley } from './gunFamiliarity';
 export { BURST_ROUNDS, burstBullets, burstNote, rollBurst, readBurst } from './burstFire';
@@ -49,8 +51,9 @@ export function tokenGap(a: { x: number; y: number }, b: { x: number; y: number 
 }
 
 /** First guess: how far each kind of attack reaches, in metres between the two tokens. */
-export const MELEE_REACH = 1;
-export const POLEARM_REACH = 2;
+/** Every melee weapon reaches the Melee range (2 squares between tiles); outside a weapon's own ranges it attacks
+ * with disadvantage (utils/engagement). */
+export const MELEE_REACH = MELEE_MAX_GAP;
 export const BOW_RANGE = 60;
 export const CROSSBOW_RANGE = 50;
 export const GUN_RANGE: Record<string, number> = { rimfire: 30, handgun: 25, smg: 30, carbine: 60, rifle: 120 };
@@ -141,6 +144,8 @@ export interface AttackOption {
   volley?: NonNullable<ReturnType<typeof gunVolley>>;
   /** A firearm on full-auto: choose the bullets; every 2 are an attack (fullAutoAttacks in utils/gunFamiliarity). */
   fullAuto?: { familiarity: number; profLevel: number };
+  /** A melee weapon's length: the engagement ranges it works at without disadvantage (utils/engagement). */
+  length?: WeaponLength;
 }
 
 /** A melee weapon's attack dice: the same sum as its row on the NPC card and the sheet. */
@@ -164,7 +169,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
     const m = meleeAttackDice(c, w, opponents);
     const grip = w.handedness === '1h2h' ? (w.currentGrip ?? '1h') : w.handedness;
     const heads = w.heads.filter(h => h.category && h.subType);
-    const range = w.handleType === 'polearm' ? POLEARM_REACH : MELEE_REACH;
+    const range = MELEE_REACH, length = weaponLength(w);
     const freeTargets = weaponFreeTargets(c, w);
     const list = heads.length ? heads : [null];
     list.forEach((h, i) => {
@@ -175,7 +180,7 @@ export function attackOptions(c: Character, opponents = 1): AttackOption[] {
         key: `melee:${w.id}:${i}`, kind: 'melee', name: heads.length > 1 ? `${w.name} (${cat?.label ?? 'head'})` : w.name,
         dice: less(m.dice), range,
         damage: { kind: 'perSuccess', sides: parseDieSides(die), count: 1, mult, label: `${die} × ${h ? getMultiplierDisplay(h.category, h.subType, grip) : '1'}` },
-        blocked: m.linked ? undefined : 'No proficiency linked (set it on the full sheet)', freeTargets,
+        blocked: m.linked ? undefined : 'No proficiency linked (set it on the full sheet)', freeTargets, length,
       });
     });
   }
