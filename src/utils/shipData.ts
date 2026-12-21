@@ -101,11 +101,21 @@ export function moduleSlotSizeForShip(size: ShipSizeKey): ModuleSize {
   if (size.startsWith('huge')) return 'huge';
   return 'gigantic';
 }
-/** The module slots a ship starts with, by ship size. Only the sizes below are set so far; the rest start with none (add slots
- * by hand until their layout is given). */
+/** A starting layout: `up` slots one module size above the ship's own, plus `own` slots of its own module size. */
+const baseLayout = (own: ModuleSize, up: ModuleSize, upCount: number, ownCount: number): ModuleSize[] =>
+  [...Array<ModuleSize>(upCount).fill(up), ...Array<ModuleSize>(ownCount).fill(own)];
+/** The module slots a ship starts with, by ship size. Tiny and Tiny+ are Amdrick's; Small to Large+ follow the same pattern one
+ * size up each step (PLACEHOLDER until confirmed): a plain size gets 2 slots one size above its own + 8 of its own, a "+" size 4 + 10.
+ * Sizes past Large+ start with none (add slots by hand until their layout is given). */
 export const SHIP_BASE_SLOTS: Partial<Record<ShipSizeKey, ModuleSize[]>> = {
-  tiny: ['small', 'small', ...Array<ModuleSize>(8).fill('tiny')],
-  tinyPlus: ['small', 'small', 'small', 'small', ...Array<ModuleSize>(10).fill('tiny')],
+  tiny: baseLayout('tiny', 'small', 2, 8),
+  tinyPlus: baseLayout('tiny', 'small', 4, 10),
+  small: baseLayout('small', 'medium', 2, 8),
+  smallPlus: baseLayout('small', 'medium', 4, 10),
+  medium: baseLayout('medium', 'large', 2, 8),
+  mediumPlus: baseLayout('medium', 'large', 4, 10),
+  large: baseLayout('large', 'huge', 2, 8),
+  largePlus: baseLayout('large', 'huge', 4, 10),
 };
 /** The biggest module (and slot) a ship can have: 2 sizes larger than its own module size (a Tiny ship goes up to Medium). */
 export function maxModuleSizeForShip(size: ShipSizeKey): ModuleSize {
